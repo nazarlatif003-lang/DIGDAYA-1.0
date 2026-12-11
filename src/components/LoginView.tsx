@@ -1,55 +1,39 @@
 import React, { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import { motion } from 'motion/react';
-import { Cloud, LogIn, ShieldCheck } from 'lucide-react';
-import { auth, googleProvider } from '../firebase/config';
-import { SchoolSettings } from '../types/digdaya';
+import { Eye, EyeOff, Info, Lock, LogIn, User } from 'lucide-react';
+import { AuthConfig, SchoolSettings } from '../types/digdaya';
 import { SchoolLogoBadge } from './SchoolLogoBadge';
 
 interface LoginViewProps {
   settings: SchoolSettings;
+  auth: AuthConfig;
+  onLoginSuccess: (rememberDevice: boolean) => void;
 }
 
-function getFriendlyAuthError(err: unknown): string {
-  const code =
-    err && typeof err === 'object' && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
-  const msg = err instanceof Error ? err.message : '';
-
-  if (code === 'auth/popup-closed-by-user') {
-    return 'Jendela login Google ditutup sebelum proses masuk selesai. Silakan coba lagi.';
-  }
-  if (code === 'auth/popup-blocked') {
-    return 'Popup login diblokir oleh browser Anda. Izinkan popup untuk situs ini lalu coba kembali.';
-  }
-  if (code === 'auth/cancelled-popup-request') {
-    return 'Permintaan login sebelumnya dibatalkan. Silakan klik tombol Masuk dengan Google kembali.';
-  }
-  if (code === 'auth/network-request-failed') {
-    return 'Koneksi internet bermasalah. Periksa jaringan Anda lalu coba lagi.';
-  }
-  if (code === 'auth/unauthorized-domain') {
-    return 'Domain aplikasi belum terdaftar di Firebase Authorized Domains.';
-  }
-  return msg || 'Gagal masuk dengan akun Google. Silakan coba kembali.';
-}
-
-export function LoginView({ settings }: LoginViewProps) {
-  const [isSigningIn, setIsSigningIn] = useState(false);
+export function LoginView({ settings, auth, onLoginSuccess }: LoginViewProps) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
 
-  const handleGoogleSignIn = async () => {
-    if (isSigningIn) return;
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
     setErrorMsg('');
-    setIsSigningIn(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setErrorMsg(getFriendlyAuthError(err));
-      setIsSigningIn(false);
+
+    const inputUser = username.trim();
+    if (!inputUser || !password) {
+      setErrorMsg('Username dan password wajib diisi.');
+      return;
     }
+
+    if (inputUser !== auth.username || password !== auth.password) {
+      setErrorMsg('Username atau password tidak sesuai. Silakan periksa kembali.');
+      return;
+    }
+
+    onLoginSuccess(rememberDevice);
   };
 
   return (
@@ -94,13 +78,13 @@ export function LoginView({ settings }: LoginViewProps) {
                 Terintegrasi untuk pengelolaan data kelas, absensi harian, penilaian dan revisi nilai, pendampingan wali kelas, hingga pembinaan guru wali.
               </p>
               <p className="mt-3 text-xs text-slate-300">
-                Tersinkronisasi aman ke Firebase Cloud · Akses lintas perangkat · Mendukung cetak kop sekolah resmi
+                Tersinkronisasi otomatis ke Firebase Cloud · Tanpa login akun Google · Mendukung cetak kop sekolah resmi
               </p>
             </div>
           </div>
         </div>
 
-        {/* Right Login Panel */}
+        {/* Right Login Form Panel */}
         <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center">
           <div className="max-w-md w-full mx-auto">
             <div className="flex items-center gap-4">
@@ -127,59 +111,113 @@ export function LoginView({ settings }: LoginViewProps) {
 
             <div className="mt-8 border-t border-slate-200 pt-6">
               <h2 className="font-display text-lg font-semibold text-slate-900">
-                Masuk ke Ruang Kerja Guru
+                Masuk ke Aplikasi
               </h2>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                Masuk menggunakan akun Google Anda untuk menyinkronkan data kelas, absensi, nilai, wali kelas, dan guru wali ke Firebase Cloud Firestore secara aman.
+              <p className="mt-1 text-sm text-slate-600">
+                Masukkan username dan password Anda untuk mengakses seluruh modul administrasi guru yang tersinkronisasi ke Firebase tanpa perlu menautkan email.
               </p>
             </div>
 
-            <div className="mt-6 space-y-3">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-3">
-                <Cloud className="h-4 w-4 text-blue-700 mt-0.5 shrink-0" />
-                <div className="text-xs text-slate-700 leading-relaxed">
-                  <span className="font-semibold text-slate-900">Sinkronisasi Cloud Firebase:</span>{' '}
-                  Data tersimpan otomatis per akun Google dan dapat dibuka dari perangkat mana saja.
+            {auth.isDefault && (
+              <div className="mt-5 rounded-lg border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
+                <div className="flex items-start gap-2.5">
+                  <Info className="h-4 w-4 text-blue-700 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-semibold text-blue-950">
+                      Akses Masuk Default Awal:
+                    </p>
+                    <p className="mt-1 font-mono text-blue-900">
+                      Username: <span className="font-semibold">guru</span> &nbsp;|&nbsp; Password:{' '}
+                      <span className="font-semibold">123456</span>
+                    </p>
+                    <p className="mt-1 text-blue-800">
+                      Anda dapat mengubah username dan password kapan saja melalui menu Pengaturan.
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 flex items-start gap-3">
-                <ShieldCheck className="h-4 w-4 text-emerald-700 mt-0.5 shrink-0" />
-                <div className="text-xs text-slate-700 leading-relaxed">
-                  <span className="font-semibold text-slate-900">Perlindungan Data Pribadi:</span>{' '}
-                  Hanya akun Google Anda yang memiliki izin membaca dan mengelola seluruh arsip kelas Anda.
-                </div>
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
-              >
-                {errorMsg}
               </div>
             )}
 
-            <div className="mt-6">
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <div>
+                <label
+                  htmlFor="login-username"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Username
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    id="login-username"
+                    type="text"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Masukkan username"
+                    className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan password"
+                    className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  Tetap masuk di perangkat ini
+                </label>
+              </div>
+
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {errorMsg}
+                </div>
+              )}
+
               <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={isSigningIn}
-                className="w-full inline-flex items-center justify-center gap-3 rounded-lg bg-blue-700 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 disabled:opacity-60"
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
               >
-                {isSigningIn ? (
-                  <>
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                    Menghubungkan ke Akun Google...
-                  </>
-                ) : (
-                  <>
-                    <LogIn className="h-4 w-4" />
-                    Masuk dengan Akun Google
-                  </>
-                )}
+                <LogIn className="h-4 w-4" />
+                Masuk ke Aplikasi
               </button>
-            </div>
+            </form>
           </div>
         </div>
       </motion.div>

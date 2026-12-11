@@ -1,4 +1,3 @@
-import { User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -10,7 +9,6 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -20,6 +18,7 @@ import {
   AttendanceRecord,
   AttendanceSession,
   AttendanceStatus,
+  AuthConfig,
   ClassRoom,
   CoachingLog,
   DigdayaDatabase,
@@ -33,7 +32,12 @@ import {
   WaliKelasCategory,
 } from '../types/digdaya';
 import { createEmptyDatabase, generateId, loadDatabase, saveDatabase } from '../utils/storage';
-import { firestore, handleFirestoreError, OperationType } from './config';
+import {
+  DEFAULT_WORKSPACE_ID,
+  firestore,
+  handleFirestoreError,
+  OperationType,
+} from './config';
 
 // ============================================================================
 // Constants matching firebase-blueprint.json & firestore.rules verbatim
@@ -155,9 +159,9 @@ export async function compressLogoDataUrl(dataUrl: string): Promise<string> {
   });
 }
 
-function sanitizeSettingsPayload(uid: string, settings: SchoolSettings) {
+function sanitizeSettingsPayload(workspaceId: string, settings: SchoolSettings) {
   return {
-    ownerId: uid,
+    workspaceId,
     instansi: clampString(settings.instansi, 200),
     namaSekolah: clampString(settings.namaSekolah, 200),
     npsn: clampString(settings.npsn, 40),
@@ -175,9 +179,20 @@ function sanitizeSettingsPayload(uid: string, settings: SchoolSettings) {
   };
 }
 
-function sanitizeClassPayload(uid: string, cls: ClassRoom) {
+function sanitizeAuthPayload(workspaceId: string, authConfig: AuthConfig) {
+  const uname = clampString((authConfig.username || 'guru').trim(), 64);
+  const pwd = clampString(authConfig.password || '123456', 128);
   return {
-    ownerId: uid,
+    workspaceId,
+    username: uname.length >= 3 ? uname : 'guru',
+    password: pwd.length >= 4 ? pwd : '123456',
+    isDefault: Boolean(authConfig.isDefault),
+  };
+}
+
+function sanitizeClassPayload(workspaceId: string, cls: ClassRoom) {
+  return {
+    workspaceId,
     nama: clampString(cls.nama.trim(), 100) || 'Kelas',
     tingkat: clampString(cls.tingkat, 60),
     mataPelajaran: clampString(cls.mataPelajaran, 120),
@@ -187,7 +202,7 @@ function sanitizeClassPayload(uid: string, cls: ClassRoom) {
   };
 }
 
-function sanitizeStudentPayload(uid: string, student: Student, classId: string) {
+function sanitizeStudentPayload(workspaceId: string, student: Student, classId: string) {
   const gender: Gender = VALID_GENDERS.includes(student.jenisKelamin)
     ? student.jenisKelamin
     : 'L';
@@ -195,7 +210,7 @@ function sanitizeStudentPayload(uid: string, student: Student, classId: string) 
     ? Math.max(0, Math.min(10000, Math.trunc(student.orderIndex)))
     : 0;
   return {
-    ownerId: uid,
+    workspaceId,
     classId,
     nis: clampString(student.nis, 50),
     nama: clampString(student.nama.trim(), 150) || 'Siswa',
@@ -226,12 +241,12 @@ function sanitizeAttendanceRecords(
 }
 
 function sanitizeAttendancePayload(
-  uid: string,
+  workspaceId: string,
   session: AttendanceSession,
   classId: string
 ) {
   return {
-    ownerId: uid,
+    workspaceId,
     classId,
     date: normalizeDateString(session.date),
     pertemuanKe: clampString(session.pertemuanKe, 40),
@@ -261,7 +276,7 @@ function sanitizeGradeScores(
 }
 
 function sanitizeAssessmentPayload(
-  uid: string,
+  workspaceId: string,
   asmt: Assessment,
   classId: string
 ) {
@@ -270,7 +285,7 @@ function sanitizeAssessmentPayload(
     : 'Tugas';
   const kkm = Number.isFinite(asmt.kkm) ? Math.max(0, Math.min(100, asmt.kkm)) : 75;
   return {
-    ownerId: uid,
+    workspaceId,
     classId,
     judul: clampString(asmt.judul.trim(), 150) || 'Penilaian',
     kategori,
@@ -281,7 +296,7 @@ function sanitizeAssessmentPayload(
 }
 
 function sanitizeCoachingLogPayload(
-  uid: string,
+  workspaceId: string,
   log: CoachingLog,
   classId: string,
   studentId: string
@@ -291,7 +306,7 @@ function sanitizeCoachingLogPayload(
     : 'Pembinaan';
   const status = log.status === 'Selesai' ? 'Selesai' : 'Proses';
   return {
-    ownerId: uid,
+    workspaceId,
     studentId,
     classId,
     tanggal: normalizeDateString(log.tanggal),
@@ -304,7 +319,7 @@ function sanitizeCoachingLogPayload(
   };
 }
 
-function sanitizeMenteePayload(uid: string, mentee: MenteeStudent) {
+function sanitizeMenteePayload(workspaceId: string, mentee: MenteeStudent) {
   const gender: Gender = VALID_GENDERS.includes(mentee.jenisKelamin)
     ? mentee.jenisKelamin
     : 'L';
@@ -313,7 +328,7 @@ function sanitizeMenteePayload(uid: string, mentee: MenteeStudent) {
       ? clampString(mentee.linkedStudentId, 128)
       : '';
   return {
-    ownerId: uid,
+    workspaceId,
     linkedStudentId: linked,
     nis: clampString(mentee.nis, 50),
     nama: clampString(mentee.nama.trim(), 150) || 'Siswa Binaan',
@@ -324,7 +339,7 @@ function sanitizeMenteePayload(uid: string, mentee: MenteeStudent) {
 }
 
 function sanitizeGuruWaliLogPayload(
-  uid: string,
+  workspaceId: string,
   log: GuruWaliLog,
   menteeId: string
 ) {
@@ -333,7 +348,7 @@ function sanitizeGuruWaliLogPayload(
     : 'Pembinaan Karakter';
   const status = log.status === 'Selesai' ? 'Selesai' : 'Pantau';
   return {
-    ownerId: uid,
+    workspaceId,
     menteeId,
     tanggal: normalizeDateString(log.tanggal),
     jenis,
@@ -345,72 +360,54 @@ function sanitizeGuruWaliLogPayload(
 }
 
 // ============================================================================
-// User Profile Initialization
+// Workspace Initialization (Automatic & Continuous, No Google OAuth Needed)
 // ============================================================================
-export async function ensureUserProfile(user: User): Promise<void> {
-  const userPath = `users/${user.uid}`;
-  const userRef = doc(firestore, 'users', user.uid);
-  const email = clampString(user.email || '', 254);
-  const displayName = clampString(user.displayName || '', 120);
-  const photoURL = clampString(user.photoURL || '', 500);
+export async function ensureWorkspaceInitialized(
+  workspaceId = DEFAULT_WORKSPACE_ID
+): Promise<void> {
+  const wsPath = `workspaces/${workspaceId}`;
+  const wsRef = doc(firestore, 'workspaces', workspaceId);
 
   let snap;
   try {
-    snap = await getDoc(userRef);
+    snap = await getDoc(wsRef);
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, userPath);
+    handleFirestoreError(err, OperationType.GET, wsPath);
   }
 
-  try {
-    if (!snap.exists()) {
-      await setDoc(userRef, {
-        uid: user.uid,
-        email,
-        displayName,
-        photoURL,
+  if (!snap.exists()) {
+    try {
+      await setDoc(wsRef, {
+        id: workspaceId,
+        app: 'DIGDAYA 1.0',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else {
-      const existing = snap.data() as {
-        email?: string;
-        displayName?: string;
-        photoURL?: string;
-      };
-      if (
-        existing.email !== email ||
-        existing.displayName !== displayName ||
-        existing.photoURL !== photoURL
-      ) {
-        await updateDoc(userRef, {
-          email,
-          displayName,
-          photoURL,
-          updatedAt: serverTimestamp(),
-        });
-      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, wsPath);
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, userPath);
   }
 }
 
 // ============================================================================
-// Real-time Firestore Subscription (Auth-gated & Bounded)
+// Real-time Firestore Subscription
 // ============================================================================
-export interface CloudDbMeta {
+export interface WorkspaceSyncMeta {
   hasSettingsDoc: boolean;
+  hasAuthDoc: boolean;
 }
 
-export function subscribeUserDatabase(
-  uid: string,
-  onData: (db: DigdayaDatabase, meta: CloudDbMeta) => void,
+export function subscribeWorkspaceDatabase(
+  workspaceId: string,
+  onData: (db: DigdayaDatabase, meta: WorkspaceSyncMeta) => void,
   onError: (err: Error) => void
 ): () => void {
   const base = createEmptyDatabase();
 
   let settingsState: SchoolSettings = { ...base.settings };
+  let authState: AuthConfig = { ...base.auth };
   let hasSettingsDoc = false;
+  let hasAuthDoc = false;
   let classesState: ClassRoom[] = [];
   let studentsState: Student[] = [];
   let attendanceState: AttendanceSession[] = [];
@@ -422,6 +419,7 @@ export function subscribeUserDatabase(
   const readyFlags = new Set<string>();
   const REQUIRED_KEYS = [
     'settings',
+    'auth',
     'classes',
     'students',
     'attendanceSessions',
@@ -438,7 +436,7 @@ export function subscribeUserDatabase(
       initializedAt: base.initializedAt,
       lastSavedAt: new Date().toISOString(),
       settings: settingsState,
-      auth: base.auth,
+      auth: authState,
       classes: classesState,
       students: studentsState,
       attendanceSessions: attendanceState,
@@ -448,7 +446,7 @@ export function subscribeUserDatabase(
       guruWaliLogs: guruWaliLogsState,
     };
     void saveDatabase(assembled);
-    onData(assembled, { hasSettingsDoc });
+    onData(assembled, { hasSettingsDoc, hasAuthDoc });
   };
 
   const handleListenerError = (
@@ -466,10 +464,10 @@ export function subscribeUserDatabase(
   const unsubscribers: Array<() => void> = [];
 
   // 1. Settings doc
-  const settingsPath = `users/${uid}/settings/main`;
+  const settingsPath = `workspaces/${workspaceId}/config/settings`;
   unsubscribers.push(
     onSnapshot(
-      doc(firestore, 'users', uid, 'settings', 'main'),
+      doc(firestore, 'workspaces', workspaceId, 'config', 'settings'),
       (snap) => {
         hasSettingsDoc = snap.exists();
         if (snap.exists()) {
@@ -500,11 +498,40 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 2. Classes
-  const classesPath = `users/${uid}/classes`;
+  // 2. Auth doc
+  const authPath = `workspaces/${workspaceId}/config/auth`;
   unsubscribers.push(
     onSnapshot(
-      query(collection(firestore, 'users', uid, 'classes'), where('ownerId', '==', uid), limit(200)),
+      doc(firestore, 'workspaces', workspaceId, 'config', 'auth'),
+      (snap) => {
+        hasAuthDoc = snap.exists();
+        if (snap.exists()) {
+          const d = snap.data();
+          authState = {
+            username: String(d.username ?? 'guru'),
+            password: String(d.password ?? '123456'),
+            isDefault: Boolean(d.isDefault),
+            updatedAt: timestampToIso(d.updatedAt),
+          };
+        } else {
+          authState = { ...base.auth };
+        }
+        readyFlags.add('auth');
+        emitIfReady();
+      },
+      (err) => handleListenerError(err, OperationType.GET, authPath)
+    )
+  );
+
+  // 3. Classes
+  const classesPath = `workspaces/${workspaceId}/classes`;
+  unsubscribers.push(
+    onSnapshot(
+      query(
+        collection(firestore, 'workspaces', workspaceId, 'classes'),
+        where('workspaceId', '==', workspaceId),
+        limit(200)
+      ),
       (snap) => {
         classesState = snap.docs.map((d) => {
           const data = d.data();
@@ -527,11 +554,15 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 3. Students
-  const studentsPath = `users/${uid}/students`;
+  // 4. Students
+  const studentsPath = `workspaces/${workspaceId}/students`;
   unsubscribers.push(
     onSnapshot(
-      query(collection(firestore, 'users', uid, 'students'), where('ownerId', '==', uid), limit(1500)),
+      query(
+        collection(firestore, 'workspaces', workspaceId, 'students'),
+        where('workspaceId', '==', workspaceId),
+        limit(1500)
+      ),
       (snap) => {
         studentsState = snap.docs.map((d) => {
           const data = d.data();
@@ -555,13 +586,13 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 4. Attendance Sessions
-  const attendancePath = `users/${uid}/attendanceSessions`;
+  // 5. Attendance Sessions
+  const attendancePath = `workspaces/${workspaceId}/attendanceSessions`;
   unsubscribers.push(
     onSnapshot(
       query(
-        collection(firestore, 'users', uid, 'attendanceSessions'),
-        where('ownerId', '==', uid),
+        collection(firestore, 'workspaces', workspaceId, 'attendanceSessions'),
+        where('workspaceId', '==', workspaceId),
         limit(1000)
       ),
       (snap) => {
@@ -585,13 +616,13 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 5. Assessments
-  const assessmentsPath = `users/${uid}/assessments`;
+  // 6. Assessments
+  const assessmentsPath = `workspaces/${workspaceId}/assessments`;
   unsubscribers.push(
     onSnapshot(
       query(
-        collection(firestore, 'users', uid, 'assessments'),
-        where('ownerId', '==', uid),
+        collection(firestore, 'workspaces', workspaceId, 'assessments'),
+        where('workspaceId', '==', workspaceId),
         limit(500)
       ),
       (snap) => {
@@ -616,13 +647,13 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 6. Wali Kelas Logs
-  const waliPath = `users/${uid}/waliKelasLogs`;
+  // 7. Wali Kelas Logs
+  const waliPath = `workspaces/${workspaceId}/waliKelasLogs`;
   unsubscribers.push(
     onSnapshot(
       query(
-        collection(firestore, 'users', uid, 'waliKelasLogs'),
-        where('ownerId', '==', uid),
+        collection(firestore, 'workspaces', workspaceId, 'waliKelasLogs'),
+        where('workspaceId', '==', workspaceId),
         limit(1000)
       ),
       (snap) => {
@@ -650,15 +681,22 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 7. Mentees
-  const menteesPath = `users/${uid}/mentees`;
+  // 8. Mentees
+  const menteesPath = `workspaces/${workspaceId}/mentees`;
   unsubscribers.push(
     onSnapshot(
-      query(collection(firestore, 'users', uid, 'mentees'), where('ownerId', '==', uid), limit(500)),
+      query(
+        collection(firestore, 'workspaces', workspaceId, 'mentees'),
+        where('workspaceId', '==', workspaceId),
+        limit(500)
+      ),
       (snap) => {
         menteesState = snap.docs.map((d) => {
           const data = d.data();
-          const linked = typeof data.linkedStudentId === 'string' && data.linkedStudentId ? data.linkedStudentId : undefined;
+          const linked =
+            typeof data.linkedStudentId === 'string' && data.linkedStudentId
+              ? data.linkedStudentId
+              : undefined;
           return {
             id: d.id,
             ...(linked ? { linkedStudentId: linked } : {}),
@@ -677,13 +715,13 @@ export function subscribeUserDatabase(
     )
   );
 
-  // 8. Guru Wali Logs
-  const gwPath = `users/${uid}/guruWaliLogs`;
+  // 9. Guru Wali Logs
+  const gwPath = `workspaces/${workspaceId}/guruWaliLogs`;
   unsubscribers.push(
     onSnapshot(
       query(
-        collection(firestore, 'users', uid, 'guruWaliLogs'),
-        where('ownerId', '==', uid),
+        collection(firestore, 'workspaces', workspaceId, 'guruWaliLogs'),
+        where('workspaceId', '==', workspaceId),
         limit(1000)
       ),
       (snap) => {
@@ -744,18 +782,19 @@ async function commitBatchOperations(ops: BatchOp[]): Promise<void> {
     try {
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, chunk[0]?.path || `users/batch`);
+      handleFirestoreError(err, OperationType.WRITE, chunk[0]?.path || 'workspaces/batch');
     }
   }
 }
 
-export async function persistDatabaseChanges(
-  uid: string,
+export async function persistWorkspaceChanges(
+  workspaceId: string,
   prevDb: DigdayaDatabase,
   nextDb: DigdayaDatabase,
-  hasSettingsDoc: boolean
+  meta: WorkspaceSyncMeta
 ): Promise<DigdayaDatabase> {
-  // Compress logo if needed before persisting to Firestore (1MB document limit guard)
+  await ensureWorkspaceInitialized(workspaceId);
+
   const compressedLogo = await compressLogoDataUrl(nextDb.settings.logoDataUrl);
   const preparedNext: DigdayaDatabase = {
     ...nextDb,
@@ -765,7 +804,6 @@ export async function persistDatabaseChanges(
     },
   };
 
-  // Remap IDs cleanly in case of legacy JSON restore
   const classIdMap = new Map<string, string>();
   const studentIdMap = new Map<string, string>();
   const menteeIdMap = new Map<string, string>();
@@ -827,7 +865,9 @@ export async function persistDatabaseChanges(
     return {
       ...m,
       id: newId,
-      ...(mappedLinked && validStudentIds.has(mappedLinked) ? { linkedStudentId: mappedLinked } : {}),
+      ...(mappedLinked && validStudentIds.has(mappedLinked)
+        ? { linkedStudentId: mappedLinked }
+        : {}),
     };
   });
 
@@ -856,12 +896,12 @@ export async function persistDatabaseChanges(
   const deleteOps: BatchOp[] = [];
 
   // 1. Settings diff
-  const prevSettingsPayload = sanitizeSettingsPayload(uid, prevDb.settings);
-  const nextSettingsPayload = sanitizeSettingsPayload(uid, finalNextDb.settings);
-  const settingsRef = doc(firestore, 'users', uid, 'settings', 'main');
-  const settingsPath = `users/${uid}/settings/main`;
+  const prevSettingsPayload = sanitizeSettingsPayload(workspaceId, prevDb.settings);
+  const nextSettingsPayload = sanitizeSettingsPayload(workspaceId, finalNextDb.settings);
+  const settingsRef = doc(firestore, 'workspaces', workspaceId, 'config', 'settings');
+  const settingsPath = `workspaces/${workspaceId}/config/settings`;
 
-  if (!hasSettingsDoc) {
+  if (!meta.hasSettingsDoc) {
     createOrUpdateOps.push({
       type: 'set',
       ref: settingsRef,
@@ -873,14 +913,45 @@ export async function persistDatabaseChanges(
       },
     });
   } else if (!stableEqual(prevSettingsPayload, nextSettingsPayload)) {
-    const { ownerId: _omitOwner, ...mutableSettings } = nextSettingsPayload;
-    void _omitOwner;
+    const { workspaceId: _omitWs, ...mutableSettings } = nextSettingsPayload;
+    void _omitWs;
     createOrUpdateOps.push({
       type: 'update',
       ref: settingsRef,
       path: settingsPath,
       data: {
         ...mutableSettings,
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  // 2. Auth diff
+  const prevAuthPayload = sanitizeAuthPayload(workspaceId, prevDb.auth);
+  const nextAuthPayload = sanitizeAuthPayload(workspaceId, finalNextDb.auth);
+  const authRef = doc(firestore, 'workspaces', workspaceId, 'config', 'auth');
+  const authPath = `workspaces/${workspaceId}/config/auth`;
+
+  if (!meta.hasAuthDoc) {
+    createOrUpdateOps.push({
+      type: 'set',
+      ref: authRef,
+      path: authPath,
+      data: {
+        ...nextAuthPayload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  } else if (!stableEqual(prevAuthPayload, nextAuthPayload)) {
+    const { workspaceId: _omitWs, ...mutableAuth } = nextAuthPayload;
+    void _omitWs;
+    createOrUpdateOps.push({
+      type: 'update',
+      ref: authRef,
+      path: authPath,
+      data: {
+        ...mutableAuth,
         updatedAt: serverTimestamp(),
       },
     });
@@ -899,8 +970,8 @@ export async function persistDatabaseChanges(
 
     for (const nextItem of nextList) {
       const prevItem = prevMap.get(nextItem.id);
-      const docRef = doc(firestore, 'users', uid, colName, nextItem.id);
-      const docPath = `users/${uid}/${colName}/${nextItem.id}`;
+      const docRef = doc(firestore, 'workspaces', workspaceId, colName, nextItem.id);
+      const docPath = `workspaces/${workspaceId}/${colName}/${nextItem.id}`;
       const nextPayload = buildPayload(nextItem);
 
       if (!prevItem) {
@@ -921,7 +992,6 @@ export async function persistDatabaseChanges(
         );
 
         if (immutableChanged) {
-          // If an immutable relational key (like classId) changed during restore, recreate atomically
           deleteOps.push({ type: 'delete', ref: docRef, path: docPath });
           createOrUpdateOps.push({
             type: 'set',
@@ -956,65 +1026,63 @@ export async function persistDatabaseChanges(
       if (!nextMap.has(prevItem.id)) {
         deleteOps.push({
           type: 'delete',
-          ref: doc(firestore, 'users', uid, colName, prevItem.id),
-          path: `users/${uid}/${colName}/${prevItem.id}`,
+          ref: doc(firestore, 'workspaces', workspaceId, colName, prevItem.id),
+          path: `workspaces/${workspaceId}/${colName}/${prevItem.id}`,
         });
       }
     }
   }
 
-  // Order creates parent -> child so existsAfter() always succeeds in batches
   diffCollection(
     'classes',
     prevDb.classes,
     finalNextDb.classes,
-    (c) => sanitizeClassPayload(uid, c),
-    ['ownerId']
+    (c) => sanitizeClassPayload(workspaceId, c),
+    ['workspaceId']
   );
   diffCollection(
     'students',
     prevDb.students,
     finalNextDb.students,
-    (s) => sanitizeStudentPayload(uid, s, s.classId),
-    ['ownerId', 'classId']
+    (s) => sanitizeStudentPayload(workspaceId, s, s.classId),
+    ['workspaceId', 'classId']
   );
   diffCollection(
     'attendanceSessions',
     prevDb.attendanceSessions,
     finalNextDb.attendanceSessions,
-    (a) => sanitizeAttendancePayload(uid, a, a.classId),
-    ['ownerId', 'classId']
+    (a) => sanitizeAttendancePayload(workspaceId, a, a.classId),
+    ['workspaceId', 'classId']
   );
   diffCollection(
     'assessments',
     prevDb.assessments,
     finalNextDb.assessments,
-    (a) => sanitizeAssessmentPayload(uid, a, a.classId),
-    ['ownerId', 'classId']
+    (a) => sanitizeAssessmentPayload(workspaceId, a, a.classId),
+    ['workspaceId', 'classId']
   );
   diffCollection(
     'waliKelasLogs',
     prevDb.waliKelasLogs,
     finalNextDb.waliKelasLogs,
-    (w) => sanitizeCoachingLogPayload(uid, w, w.classId, w.studentId),
-    ['ownerId', 'classId']
+    (w) => sanitizeCoachingLogPayload(workspaceId, w, w.classId, w.studentId),
+    ['workspaceId', 'classId']
   );
   diffCollection(
     'mentees',
     prevDb.mentees,
     finalNextDb.mentees,
-    (m) => sanitizeMenteePayload(uid, m),
-    ['ownerId']
+    (m) => sanitizeMenteePayload(workspaceId, m),
+    ['workspaceId']
   );
   diffCollection(
     'guruWaliLogs',
     prevDb.guruWaliLogs,
     finalNextDb.guruWaliLogs,
-    (g) => sanitizeGuruWaliLogPayload(uid, g, g.menteeId),
-    ['ownerId']
+    (g) => sanitizeGuruWaliLogPayload(workspaceId, g, g.menteeId),
+    ['workspaceId']
   );
 
-  // Execute deletes first (if any), then creates/updates so parent->child order is strict
   if (deleteOps.length > 0) {
     await commitBatchOperations(deleteOps.reverse());
   }
@@ -1022,38 +1090,29 @@ export async function persistDatabaseChanges(
     await commitBatchOperations(createOrUpdateOps);
   }
 
-  // Mirror locally as cache
   return await saveDatabase(finalNextDb);
 }
 
 // ============================================================================
-// One-time Migration from Local IndexedDB if Cloud is Empty
+// Bootstrap Workspace on First Connection (Migrates Local Data if Present)
 // ============================================================================
-const MIGRATED_KEY_PREFIX = 'digdaya_cloud_migrated_v1_';
+const BOOTSTRAP_FLAG_KEY = 'digdaya_workspace_bootstrapped_v1';
 
-export async function migrateLocalDatabaseIfEmpty(
-  uid: string,
+export async function bootstrapWorkspaceIfEmpty(
+  workspaceId: string,
   cloudDb: DigdayaDatabase,
-  hasSettingsDoc: boolean
+  meta: WorkspaceSyncMeta
 ): Promise<boolean> {
-  const migrationFlag = `${MIGRATED_KEY_PREFIX}${uid}`;
-  try {
-    if (localStorage.getItem(migrationFlag) === 'true') {
-      return false;
-    }
-  } catch {
-    // Ignore storage read failure
-  }
-
   const cloudHasData =
-    hasSettingsDoc ||
+    meta.hasSettingsDoc ||
+    meta.hasAuthDoc ||
     cloudDb.classes.length > 0 ||
     cloudDb.students.length > 0 ||
     cloudDb.mentees.length > 0;
 
   if (cloudHasData) {
     try {
-      localStorage.setItem(migrationFlag, 'true');
+      localStorage.setItem(BOOTSTRAP_FLAG_KEY, 'true');
     } catch {
       // Ignore
     }
@@ -1061,25 +1120,18 @@ export async function migrateLocalDatabaseIfEmpty(
   }
 
   const localDb = await loadDatabase();
-  const hasMeaningfulLocalData =
+  const hasMeaningfulLocal =
     Boolean(localDb.settings.namaSekolah) ||
     Boolean(localDb.settings.namaGuru) ||
     Boolean(localDb.settings.logoDataUrl) ||
+    !localDb.auth.isDefault ||
     localDb.classes.length > 0 ||
     localDb.mentees.length > 0;
 
-  if (!hasMeaningfulLocalData) {
-    try {
-      localStorage.setItem(migrationFlag, 'true');
-    } catch {
-      // Ignore
-    }
-    return false;
-  }
-
-  await persistDatabaseChanges(uid, cloudDb, localDb, hasSettingsDoc);
+  const seedDb = hasMeaningfulLocal ? localDb : createEmptyDatabase();
+  await persistWorkspaceChanges(workspaceId, cloudDb, seedDb, meta);
   try {
-    localStorage.setItem(migrationFlag, 'true');
+    localStorage.setItem(BOOTSTRAP_FLAG_KEY, 'true');
   } catch {
     // Ignore
   }

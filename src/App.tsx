@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   BookOpenCheck,
   ClipboardCheck,
@@ -22,15 +21,18 @@ import { InputDataKelas } from './components/modules/InputDataKelas';
 import { PengaturanModule } from './components/modules/PengaturanModule';
 import { PenilaianModule } from './components/modules/PenilaianModule';
 import { WaliKelasModule } from './components/modules/WaliKelasModule';
-import { auth } from './firebase/config';
+import { DEFAULT_WORKSPACE_ID } from './firebase/config';
 import {
-  ensureUserProfile,
-  migrateLocalDatabaseIfEmpty,
-  persistDatabaseChanges,
-  subscribeUserDatabase,
+  bootstrapWorkspaceIfEmpty,
+  ensureWorkspaceInitialized,
+  persistWorkspaceChanges,
+  subscribeWorkspaceDatabase,
+  WorkspaceSyncMeta,
 } from './firebase/dbSync';
 import { DigdayaDatabase, ModuleKey } from './types/digdaya';
 import { createEmptyDatabase, loadDatabase } from './utils/storage';
+
+const SESSION_KEY = 'digdaya_session_active_v1';
 
 const NAV_ITEMS: Array<{
   key: ModuleKey;
@@ -46,129 +48,192 @@ const NAV_ITEMS: Array<{
   { key: 'pengaturan', label: 'Pengaturan', icon: Settings },
 ];
 
+function checkInitialAuth(): boolean {
+  try {
+    return (
+      localStorage.getItem(SESSION_KEY) === 'true' ||
+      sessionStorage.getItem(SESSION_KEY) === 'true'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isFatalFirestoreError(err: Error): boolean {
+  const msg = err.message || '';
+  return (
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('Quota exceeded')
+  );
+}
+
 export default function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [db, setDb] = useState<DigdayaDatabase | null>(null);
-  const [isLoadingCloud, setIsLoadingCloud] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(checkInitialAuth);
   const [syncError, setSyncError] = useState<Error | null>(null);
   const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const dbRef = useRef<DigdayaDatabase | null>(null);
-  const hasSettingsDocRef = useRef(false);
+  const metaRef = useRef<WorkspaceSyncMeta>({
+    hasSettingsDoc: false,
+    hasAuthDoc: false,
+  });
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const migrationAttemptedUidRef = useRef<string | null>(null);
+  const bootstrappedRef = useRef(false);
 
   useEffect(() => {
     dbRef.current = db;
   }, [db]);
 
-  // 1. Auth readiness gate
+  // Automatic & continuous Firestore workspace sync (no Google Sign-In required)
   useEffect(() => {
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (!user) {
-        migrationAttemptedUidRef.current = null;
-        hasSettingsDocRef.current = false;
-        setIsLoadingCloud(true);
-        loadDatabase()
-          .then((localDb) => {
-            setDb(localDb);
-            setIsLoadingCloud(false);
-          })
-          .catch(() => {
-            setDb(createEmptyDatabase());
-            setIsLoadingCloud(false);
-          });
-      }
-    });
-    return unsubscribeAuth;
-  }, []);
-
-  // 2. Auth-gated Firestore real-time subscription
-  const uid = firebaseUser?.uid || null;
-  useEffect(() => {
-    if (!authReady || !uid || !firebaseUser) return;
-
     let cancelled = false;
     let unsubscribeDb: (() => void) | null = null;
-    setIsLoadingCloud(true);
+    let cloudDelivered = false;
 
-    ensureUserProfile(firebaseUser)
+    const fallbackTimer = window.setTimeout(() => {
+      if (cancelled || cloudDelivered) return;
+      loadDatabase()
+        .then((localDb) => {
+          if (!cancelled && !cloudDelivered) {
+            setDb(localDb);
+            dbRef.current = localDb;
+            setIsLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && !cloudDelivered) {
+            const empty = createEmptyDatabase();
+            setDb(empty);
+            dbRef.current = empty;
+            setIsLoading(false);
+          }
+        });
+    }, 2500);
+
+    ensureWorkspaceInitialized(DEFAULT_WORKSPACE_ID)
       .then(() => {
         if (cancelled) return;
-        unsubscribeDb = subscribeUserDatabase(
-          uid,
+        unsubscribeDb = subscribeWorkspaceDatabase(
+          DEFAULT_WORKSPACE_ID,
           (cloudDb, meta) => {
             if (cancelled) return;
-            hasSettingsDocRef.current = meta.hasSettingsDoc;
+            cloudDelivered = true;
+            window.clearTimeout(fallbackTimer);
+            metaRef.current = meta;
             setDb(cloudDb);
             dbRef.current = cloudDb;
-            setIsLoadingCloud(false);
+            setIsLoading(false);
 
-            if (migrationAttemptedUidRef.current !== uid) {
-              migrationAttemptedUidRef.current = uid;
-              migrateLocalDatabaseIfEmpty(uid, cloudDb, meta.hasSettingsDoc)
-                .then((migrated) => {
-                  if (migrated && !cancelled) {
-                    hasSettingsDocRef.current = true;
+            if (!bootstrappedRef.current) {
+              bootstrappedRef.current = true;
+              bootstrapWorkspaceIfEmpty(DEFAULT_WORKSPACE_ID, cloudDb, meta)
+                .then((didSeed) => {
+                  if (didSeed && !cancelled) {
+                    metaRef.current = {
+                      hasSettingsDoc: true,
+                      hasAuthDoc: true,
+                    };
                   }
                 })
                 .catch((err) => {
                   if (!cancelled) {
-                    setSyncError(err instanceof Error ? err : new Error(String(err)));
+                    const wrapped = err instanceof Error ? err : new Error(String(err));
+                    if (isFatalFirestoreError(wrapped)) {
+                      setSyncError(wrapped);
+                    }
                   }
                 });
             }
           },
           (err) => {
-            if (!cancelled) {
+            if (cancelled) return;
+            if (isFatalFirestoreError(err)) {
+              window.clearTimeout(fallbackTimer);
               setSyncError(err);
-              setIsLoadingCloud(false);
+              setIsLoading(false);
+              return;
+            }
+            if (!cloudDelivered) {
+              loadDatabase()
+                .then((localDb) => {
+                  if (!cancelled && !cloudDelivered) {
+                    setDb(localDb);
+                    dbRef.current = localDb;
+                    setIsLoading(false);
+                  }
+                })
+                .catch(() => {
+                  if (!cancelled && !cloudDelivered) {
+                    const empty = createEmptyDatabase();
+                    setDb(empty);
+                    dbRef.current = empty;
+                    setIsLoading(false);
+                  }
+                });
             }
           }
         );
       })
       .catch((err) => {
-        if (!cancelled) {
-          setSyncError(err instanceof Error ? err : new Error(String(err)));
-          setIsLoadingCloud(false);
+        if (cancelled) return;
+        const wrapped = err instanceof Error ? err : new Error(String(err));
+        if (isFatalFirestoreError(wrapped)) {
+          window.clearTimeout(fallbackTimer);
+          setSyncError(wrapped);
+          setIsLoading(false);
+          return;
         }
+        loadDatabase()
+          .then((localDb) => {
+            if (!cancelled && !cloudDelivered) {
+              setDb(localDb);
+              dbRef.current = localDb;
+              setIsLoading(false);
+            }
+          })
+          .catch(() => {
+            if (!cancelled && !cloudDelivered) {
+              const empty = createEmptyDatabase();
+              setDb(empty);
+              dbRef.current = empty;
+              setIsLoading(false);
+            }
+          });
       });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(fallbackTimer);
       if (unsubscribeDb) {
         unsubscribeDb();
       }
     };
-  }, [authReady, uid, firebaseUser]);
+  }, []);
 
-  // Propagate critical Firestore errors to FirebaseErrorBoundary
   if (syncError) {
     throw syncError;
   }
 
-  // Serialized, atomic cloud write handler
   const handleUpdateDb = useCallback(
     async (updater: (prev: DigdayaDatabase) => DigdayaDatabase) => {
-      if (!firebaseUser) {
-        throw new Error('Sesi akun Google tidak aktif. Silakan masuk kembali.');
-      }
-
       const runTask = writeQueueRef.current.then(async () => {
         const current = dbRef.current;
         if (!current) return;
         const nextState = updater(current);
-        const persisted = await persistDatabaseChanges(
-          firebaseUser.uid,
+        const persisted = await persistWorkspaceChanges(
+          DEFAULT_WORKSPACE_ID,
           current,
           nextState,
-          hasSettingsDocRef.current
+          metaRef.current
         );
-        hasSettingsDocRef.current = true;
+        metaRef.current = {
+          hasSettingsDoc: true,
+          hasAuthDoc: true,
+        };
         dbRef.current = persisted;
         setDb(persisted);
       });
@@ -176,16 +241,36 @@ export default function App() {
       writeQueueRef.current = runTask.catch(() => {});
       await runTask;
     },
-    [firebaseUser]
+    []
   );
 
-  const handleLogout = async () => {
-    setMobileMenuOpen(false);
-    setActiveModule('dashboard');
-    await signOut(auth);
+  const handleLoginSuccess = (rememberDevice: boolean) => {
+    try {
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      if (rememberDevice) {
+        localStorage.setItem(SESSION_KEY, 'true');
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch {
+      // Abaikan jika storage dibatasi
+    }
+    setIsAuthenticated(true);
   };
 
-  if (!authReady || isLoadingCloud || !db) {
+  const handleLogout = () => {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Abaikan
+    }
+    setIsAuthenticated(false);
+    setActiveModule('dashboard');
+    setMobileMenuOpen(false);
+  };
+
+  if (isLoading || !db) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="text-center">
@@ -203,8 +288,12 @@ export default function App() {
 
   return (
     <ActionModalProvider>
-      {!firebaseUser ? (
-        <LoginView settings={db.settings} />
+      {!isAuthenticated ? (
+        <LoginView
+          settings={db.settings}
+          auth={db.auth}
+          onLoginSuccess={handleLoginSuccess}
+        />
       ) : (
         <div className="min-h-screen relative flex">
           <div
@@ -287,10 +376,10 @@ export default function App() {
             <div className="border-t border-slate-800 p-4 space-y-3">
               <div className="px-1">
                 <p className="text-xs font-medium text-white truncate">
-                  {db.settings.namaGuru || firebaseUser.displayName || firebaseUser.email}
+                  {db.settings.namaGuru || db.auth.username}
                 </p>
                 <p className="text-[11px] text-slate-400 truncate">
-                  {db.settings.mataPelajaran || firebaseUser.email || 'Guru Mata Pelajaran'}
+                  {db.settings.mataPelajaran || 'Guru Mata Pelajaran'}
                 </p>
               </div>
               <button
@@ -365,7 +454,6 @@ export default function App() {
               {activeModule === 'pengaturan' && (
                 <PengaturanModule
                   db={db}
-                  firebaseUser={firebaseUser}
                   onUpdateDb={handleUpdateDb}
                   onForceLogout={handleLogout}
                 />

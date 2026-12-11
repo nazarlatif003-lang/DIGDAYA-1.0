@@ -1,46 +1,47 @@
 {
   "entities": {
-    "UserProfile": {
-      "title": "UserProfile",
-      "description": "Profil akun guru yang terautentikasi melalui Google Login.",
+    "WorkspaceDoc": {
+      "title": "WorkspaceDoc",
+      "description": "Dokumen induk ruang kerja DIGDAYA 1.0 yang terhubung otomatis ke Firebase.",
       "type": "object",
       "properties": {
-        "uid": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 254
-        },
-        "displayName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "photoURL": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "app": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "email", "displayName", "photoURL", "createdAt", "updatedAt"]
+      "required": ["id", "app", "createdAt", "updatedAt"]
+    },
+    "WorkspaceAuthDoc": {
+      "title": "WorkspaceAuthDoc",
+      "description": "Kredensial akses ruang kerja (username dan password) tanpa menautkan email.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "password": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "username", "password", "isDefault", "createdAt", "updatedAt"]
     },
     "SchoolSettingsDoc": {
       "title": "SchoolSettingsDoc",
       "description": "Identitas sekolah, guru mata pelajaran, kepala sekolah, dan logo kop laporan.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -64,7 +65,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "instansi",
         "namaSekolah",
         "npsn",
@@ -88,7 +89,7 @@
       "description": "Data kelas mata pelajaran yang dikelola guru.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -104,7 +105,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "nama",
         "tingkat",
         "mataPelajaran",
@@ -120,7 +121,7 @@
       "description": "Data siswa terdaftar dalam suatu kelas.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -142,7 +143,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "classId",
         "nis",
         "nama",
@@ -159,7 +160,7 @@
       "description": "Rekaman sesi absensi pertemuan harian per kelas.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -184,7 +185,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "classId",
         "date",
         "pertemuanKe",
@@ -199,7 +200,7 @@
       "description": "Komponen daftar penilaian dan skor siswa per kelas.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -228,7 +229,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "classId",
         "judul",
         "kategori",
@@ -244,7 +245,7 @@
       "description": "Catatan pembinaan, pembimbingan, dan problem solving wali kelas.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -281,7 +282,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "studentId",
         "classId",
         "tanggal",
@@ -300,7 +301,7 @@
       "description": "Daftar siswa binaan lintas kelas untuk modul Guru Wali.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -316,7 +317,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "linkedStudentId",
         "nis",
         "nama",
@@ -332,7 +333,7 @@
       "description": "Jurnal pembinaan karakter, akademik, dan problem solving Guru Wali.",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "workspaceId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -362,7 +363,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "ownerId",
+        "workspaceId",
         "menteeId",
         "tanggal",
         "jenis",
@@ -376,39 +377,43 @@
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Dokumen induk pengguna guru terautentikasi."
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceDoc" },
+      "description": "Dokumen induk ruang kerja DIGDAYA 1.0."
     },
-    "/users/{userId}/settings/{settingId}": {
+    "/workspaces/{workspaceId}/config/settings": {
       "schema": { "$ref": "#/entities/SchoolSettingsDoc" },
       "description": "Pengaturan profil sekolah, guru, kepala sekolah, dan logo."
     },
-    "/users/{userId}/classes/{classId}": {
+    "/workspaces/{workspaceId}/config/auth": {
+      "schema": { "$ref": "#/entities/WorkspaceAuthDoc" },
+      "description": "Kredensial username dan password login ruang kerja."
+    },
+    "/workspaces/{workspaceId}/classes/{classId}": {
       "schema": { "$ref": "#/entities/ClassRoomDoc" },
       "description": "Daftar kelas yang dikelola guru."
     },
-    "/users/{userId}/students/{studentId}": {
+    "/workspaces/{workspaceId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/StudentDoc" },
       "description": "Daftar siswa per kelas."
     },
-    "/users/{userId}/attendanceSessions/{sessionId}": {
+    "/workspaces/{workspaceId}/attendanceSessions/{sessionId}": {
       "schema": { "$ref": "#/entities/AttendanceSessionDoc" },
       "description": "Rekaman absensi pertemuan harian per kelas."
     },
-    "/users/{userId}/assessments/{assessmentId}": {
+    "/workspaces/{workspaceId}/assessments/{assessmentId}": {
       "schema": { "$ref": "#/entities/AssessmentDoc" },
       "description": "Daftar penilaian dan nilai siswa per kelas."
     },
-    "/users/{userId}/waliKelasLogs/{logId}": {
+    "/workspaces/{workspaceId}/waliKelasLogs/{logId}": {
       "schema": { "$ref": "#/entities/CoachingLogDoc" },
       "description": "Catatan pembinaan wali kelas per siswa."
     },
-    "/users/{userId}/mentees/{menteeId}": {
+    "/workspaces/{workspaceId}/mentees/{menteeId}": {
       "schema": { "$ref": "#/entities/MenteeStudentDoc" },
       "description": "Siswa binaan lintas kelas pada modul Guru Wali."
     },
-    "/users/{userId}/guruWaliLogs/{logId}": {
+    "/workspaces/{workspaceId}/guruWaliLogs/{logId}": {
       "schema": { "$ref": "#/entities/GuruWaliLogDoc" },
       "description": "Jurnal pendampingan dan problem solving Guru Wali."
     }

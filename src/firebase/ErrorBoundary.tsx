@@ -23,7 +23,7 @@ function formatFriendlyFirebaseError(raw: string): string {
       ) {
         return `Akses Firestore ditolak pada operasi "${parsed.operationType || 'write'}" (${
           parsed.path || '-'
-        }). Pastikan Anda masuk menggunakan akun Google yang terverifikasi.`;
+        }). Pastikan aturan keamanan Firestore telah terpasang dengan benar.`;
       }
       return parsed.error;
     }

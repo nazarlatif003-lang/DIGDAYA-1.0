@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
 import {
   Cloud,
   Download,
   ImagePlus,
-  LogOut,
+  KeyRound,
   RotateCcw,
   Save,
   School,
@@ -26,25 +25,31 @@ import { SchoolLogoBadge } from '../SchoolLogoBadge';
 
 interface PengaturanModuleProps {
   db: DigdayaDatabase;
-  firebaseUser: User | null;
   onUpdateDb: (updater: (prev: DigdayaDatabase) => DigdayaDatabase) => Promise<void>;
   onForceLogout: () => void;
 }
 
 export function PengaturanModule({
   db,
-  firebaseUser,
   onUpdateDb,
   onForceLogout,
 }: PengaturanModuleProps) {
   const { confirmAndExecute, showValidationAlert } = useActionModal();
   const [formSettings, setFormSettings] = useState<SchoolSettings>({ ...db.settings });
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newUsername, setNewUsername] = useState(db.auth.username);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setFormSettings({ ...db.settings });
   }, [db.settings]);
+
+  useEffect(() => {
+    setNewUsername(db.auth.username);
+  }, [db.auth.username]);
 
   const handleSettingChange = (field: keyof SchoolSettings, value: string) => {
     setFormSettings((prev) => ({ ...prev, [field]: value }));
@@ -133,6 +138,52 @@ export function PengaturanModule({
     });
   };
 
+  const handleSaveCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedUsername = newUsername.trim();
+    if (currentPassword !== db.auth.password) {
+      showValidationAlert('Password Lama Salah', 'Password lama yang Anda masukkan tidak sesuai.');
+      return;
+    }
+    if (cleanedUsername.length < 3 || cleanedUsername.length > 64) {
+      showValidationAlert('Username Tidak Valid', 'Username harus antara 3 hingga 64 karakter.');
+      return;
+    }
+    if (newPassword && (newPassword.length < 4 || newPassword.length > 128)) {
+      showValidationAlert('Password Baru Terlalu Pendek', 'Password baru minimal 4 karakter dan maksimal 128 karakter.');
+      return;
+    }
+    if (newPassword && newPassword !== confirmNewPassword) {
+      showValidationAlert('Konfirmasi Tidak Cocok', 'Password baru dan konfirmasi password tidak sama.');
+      return;
+    }
+
+    const finalPassword = newPassword ? newPassword : db.auth.password;
+    confirmAndExecute({
+      actionType: 'edit',
+      title: 'Konfirmasi Perubahan Akses Login',
+      description:
+        'Apakah Anda yakin ingin memperbarui username atau password masuk aplikasi?',
+      detailText: `Username baru: ${cleanedUsername}${newPassword ? ' · Password ikut diperbarui' : ''}`,
+      successMessage:
+        'Username dan password masuk berhasil diperbarui dan disinkronkan ke Firebase.',
+      onConfirm: async () => {
+        await onUpdateDb((prev) => ({
+          ...prev,
+          auth: {
+            username: cleanedUsername,
+            password: finalPassword,
+            isDefault: cleanedUsername === 'guru' && finalPassword === '123456',
+            updatedAt: new Date().toISOString(),
+          },
+        }));
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+      },
+    });
+  };
+
   const handleBackupDownload = () => {
     exportDatabaseToFile(db);
   };
@@ -156,6 +207,7 @@ export function PengaturanModule({
           onConfirm: async () => {
             await onUpdateDb(() => restored);
             setFormSettings({ ...restored.settings });
+            setNewUsername(restored.auth.username);
           },
         });
       } catch (err) {
@@ -196,7 +248,7 @@ export function PengaturanModule({
       actionType: 'reset',
       title: 'Konfirmasi Reset Total Aplikasi',
       description:
-        'Tindakan ini akan menghapus seluruh data operasional, identitas sekolah, serta logo sekolah ke kondisi awal kosong di Firebase Cloud.',
+        'Tindakan ini akan menghapus seluruh data operasional, identitas sekolah, logo, serta mengembalikan akun login ke default (guru / 123456).',
       detailText: 'Pastikan Anda sudah mengunduh cadangan data sebelum melakukan reset total.',
       successMessage:
         'Seluruh data aplikasi berhasil direset total ke kondisi awal kosong.',
@@ -204,6 +256,8 @@ export function PengaturanModule({
         const empty = createEmptyDatabase();
         await onUpdateDb(() => empty);
         setFormSettings({ ...empty.settings });
+        setNewUsername(empty.auth.username);
+        onForceLogout();
       },
     });
   };
@@ -492,64 +546,97 @@ export function PengaturanModule({
         </div>
       </form>
 
-      {/* Section 3: Akun Google & Sinkronisasi Firebase */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+      {/* Section 3: Pengaturan Akun Login & Sinkronisasi Firebase */}
+      <form
+        onSubmit={handleSaveCredentials}
+        className="rounded-xl border border-slate-200 bg-white p-6 space-y-5"
+      >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-4">
           <div className="flex items-center gap-2.5">
-            <Cloud className="h-4 w-4 text-blue-700" />
+            <KeyRound className="h-4 w-4 text-blue-700" />
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900">
-                Akun Google &amp; Sinkronisasi Firebase
+                Username &amp; Password Login
               </h2>
               <p className="text-xs text-slate-600">
-                Data aplikasi tersimpan aman dan tersinkronisasi otomatis ke Cloud Firestore untuk akun Google ini.
+                Ubah username dan password masuk tanpa perlu menautkan akun Google. Tersinkronisasi otomatis ke Firebase ({FIREBASE_PROJECT_ID}).
               </p>
             </div>
           </div>
 
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 whitespace-nowrap self-start sm:self-auto">
+            <Cloud className="h-3.5 w-3.5" />
             <ShieldCheck className="h-3.5 w-3.5" />
-            Terhubung ke Firebase
+            Sinkronisasi Firebase Aktif
           </span>
         </div>
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-slate-200 bg-slate-50 p-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            {firebaseUser?.photoURL ? (
-              <img
-                src={firebaseUser.photoURL}
-                alt={firebaseUser.displayName || 'Foto Profil Google'}
-                referrerPolicy="no-referrer"
-                className="h-11 w-11 rounded-full border border-slate-200 object-cover shrink-0"
-              />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-bold text-blue-700 shrink-0">
-                {(firebaseUser?.displayName || firebaseUser?.email || 'G').charAt(0).toUpperCase()}
-              </div>
-            )}
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 truncate">
-                {firebaseUser?.displayName || 'Akun Guru'}
-              </p>
-              <p className="text-xs text-slate-600 truncate">
-                {firebaseUser?.email || '-'}
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 truncate">
-                Project Firebase: {FIREBASE_PROJECT_ID}
-              </p>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Username Baru *
+            </label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={64}
+              value={newUsername}
+              onChange={(e) => setNewUsername(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+            />
           </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Password Lama (Untuk Konfirmasi) *
+            </label>
+            <input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Masukkan password saat ini"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Password Baru (Opsional, kosongkan jika tidak diubah)
+            </label>
+            <input
+              type="password"
+              minLength={4}
+              maxLength={128}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 4 karakter"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Ulangi Password Baru
+            </label>
+            <input
+              type="password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              placeholder="Ketik ulang password baru"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+            />
+          </div>
+        </div>
 
+        <div className="flex justify-end">
           <button
-            type="button"
-            onClick={onForceLogout}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            Keluar dari Akun Google
+            <KeyRound className="h-3.5 w-3.5" />
+            Perbarui Username &amp; Password
           </button>
         </div>
-      </section>
+      </form>
 
       {/* Section 4: Pencadangan, Pemulihan & Reset Data */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">

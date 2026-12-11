@@ -7,28 +7,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Connection health check endpoint (read-only for authenticated users)
+    // Connection health check endpoint
     match /test/connection {
-      allow get: if isSignedIn();
+      allow get: if request.time != null;
     }
 
     // =========================================================================
     // Global Helpers
     // =========================================================================
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWorkspaceId(workspaceId) {
+      return isValidId(workspaceId) && workspaceId == 'digdaya_primary';
     }
 
     function incoming() {
@@ -39,24 +31,24 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function hasParentUser(userId) {
-      return exists(/databases/$(database)/documents/users/$(userId));
+    function hasParentWorkspace(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId));
     }
 
-    function hasParentUserAfter(userId) {
-      return existsAfter(/databases/$(database)/documents/users/$(userId));
+    function hasParentWorkspaceAfter(workspaceId) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId));
     }
 
-    function hasClassAfter(userId, classId) {
-      return existsAfter(/databases/$(database)/documents/users/$(userId)/classes/$(classId));
+    function hasClassAfter(workspaceId, classId) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/classes/$(classId));
     }
 
-    function hasStudentAfter(userId, studentId) {
-      return existsAfter(/databases/$(database)/documents/users/$(userId)/students/$(studentId));
+    function hasStudentAfter(workspaceId, studentId) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/students/$(studentId));
     }
 
-    function hasMenteeAfter(userId, menteeId) {
-      return existsAfter(/databases/$(database)/documents/users/$(userId)/mentees/$(menteeId));
+    function hasMenteeAfter(workspaceId, menteeId) {
+      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/mentees/$(menteeId));
     }
 
     function isValidDateString(val) {
@@ -66,35 +58,43 @@ service cloud.firestore {
     // =========================================================================
     // Entity Validation Blueprints (Called on BOTH create and update)
     // =========================================================================
-    function isValidUserProfile(data, userId) {
-      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
-        && isValidId(data.uid)
-        && data.uid == userId
-        && data.uid == request.auth.uid
-        && data.email is string && data.email.size() <= 254
-        && data.displayName is string && data.displayName.size() <= 120
-        && data.photoURL is string && data.photoURL.size() <= 500
+    function isValidWorkspaceDoc(data, workspaceId) {
+      return data.keys().hasAll(['id', 'app', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'app', 'createdAt', 'updatedAt'])
+        && isValidWorkspaceId(data.id)
+        && data.id == workspaceId
+        && data.app is string && data.app.size() >= 1 && data.app.size() <= 60
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidSchoolSettings(data, userId) {
+    function isValidWorkspaceAuth(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'username', 'password', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'username', 'password', 'isDefault', 'createdAt', 'updatedAt'])
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 64
+        && data.password is string && data.password.size() >= 4 && data.password.size() <= 128
+        && data.isDefault is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSettings(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
+          'workspaceId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
           'teleponSekolah', 'emailSekolah', 'kotaCetak', 'logoDataUrl',
           'namaGuru', 'nipGuru', 'mataPelajaran', 'tahunAjaranAktif',
           'namaKepalaSekolah', 'nipKepalaSekolah', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
+          'workspaceId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
           'teleponSekolah', 'emailSekolah', 'kotaCetak', 'logoDataUrl',
           'namaGuru', 'nipGuru', 'mataPelajaran', 'tahunAjaranAktif',
           'namaKepalaSekolah', 'nipKepalaSekolah', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && data.instansi is string && data.instansi.size() <= 200
         && data.namaSekolah is string && data.namaSekolah.size() <= 200
         && data.npsn is string && data.npsn.size() <= 40
@@ -113,18 +113,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidClassRoom(data, userId) {
+    function isValidClassRoom(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
+          'workspaceId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
           'keterangan', 'isWaliKelas', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
+          'workspaceId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
           'keterangan', 'isWaliKelas', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
         && data.tingkat is string && data.tingkat.size() <= 60
         && data.mataPelajaran is string && data.mataPelajaran.size() <= 120
@@ -135,18 +134,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidStudent(data, userId) {
+    function isValidStudent(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'classId', 'nis', 'nama', 'jenisKelamin',
+          'workspaceId', 'classId', 'nis', 'nama', 'jenisKelamin',
           'kontak', 'catatan', 'orderIndex', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'classId', 'nis', 'nama', 'jenisKelamin',
+          'workspaceId', 'classId', 'nis', 'nama', 'jenisKelamin',
           'kontak', 'catatan', 'orderIndex', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && isValidId(data.classId)
         && data.nis is string && data.nis.size() <= 50
         && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150
@@ -158,18 +156,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAttendanceSession(data, userId) {
+    function isValidAttendanceSession(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'classId', 'date', 'pertemuanKe', 'materi',
+          'workspaceId', 'classId', 'date', 'pertemuanKe', 'materi',
           'records', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'classId', 'date', 'pertemuanKe', 'materi',
+          'workspaceId', 'classId', 'date', 'pertemuanKe', 'materi',
           'records', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && isValidId(data.classId)
         && isValidDateString(data.date)
         && data.pertemuanKe is string && data.pertemuanKe.size() <= 40
@@ -179,18 +176,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidAssessment(data, userId) {
+    function isValidAssessment(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'classId', 'judul', 'kategori', 'tanggal',
+          'workspaceId', 'classId', 'judul', 'kategori', 'tanggal',
           'kkm', 'scores', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'classId', 'judul', 'kategori', 'tanggal',
+          'workspaceId', 'classId', 'judul', 'kategori', 'tanggal',
           'kkm', 'scores', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && isValidId(data.classId)
         && data.judul is string && data.judul.size() >= 1 && data.judul.size() <= 150
         && data.kategori in ['Tugas', 'Ulangan Harian', 'PTS', 'PAS', 'Praktik', 'Proyek', 'Lainnya']
@@ -201,20 +197,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidCoachingLog(data, userId) {
+    function isValidCoachingLog(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'studentId', 'classId', 'tanggal', 'jenis',
+          'workspaceId', 'studentId', 'classId', 'tanggal', 'jenis',
           'permasalahan', 'akarMasalah', 'solusi', 'tindakLanjut',
           'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'studentId', 'classId', 'tanggal', 'jenis',
+          'workspaceId', 'studentId', 'classId', 'tanggal', 'jenis',
           'permasalahan', 'akarMasalah', 'solusi', 'tindakLanjut',
           'status', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && isValidId(data.studentId)
         && isValidId(data.classId)
         && isValidDateString(data.tanggal)
@@ -228,18 +223,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidMenteeStudent(data, userId) {
+    function isValidMenteeStudent(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
+          'workspaceId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
           'jenisKelamin', 'kontak', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
+          'workspaceId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
           'jenisKelamin', 'kontak', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && data.linkedStudentId is string && data.linkedStudentId.size() <= 128
         && (data.linkedStudentId == '' || isValidId(data.linkedStudentId))
         && data.nis is string && data.nis.size() <= 50
@@ -251,18 +245,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidGuruWaliLog(data, userId) {
+    function isValidGuruWaliLog(data, workspaceId) {
       return data.keys().hasAll([
-          'ownerId', 'menteeId', 'tanggal', 'jenis', 'topik',
+          'workspaceId', 'menteeId', 'tanggal', 'jenis', 'topik',
           'langkahPembinaan', 'hasil', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'menteeId', 'tanggal', 'jenis', 'topik',
+          'workspaceId', 'menteeId', 'tanggal', 'jenis', 'topik',
           'langkahPembinaan', 'hasil', 'status', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
-        && data.ownerId == userId
-        && data.ownerId == request.auth.uid
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
         && isValidId(data.menteeId)
         && isValidDateString(data.tanggal)
         && data.jenis in ['Pembinaan Karakter', 'Pembimbingan Akademik', 'Problem Solving']
@@ -277,176 +270,186 @@ service cloud.firestore {
     // =========================================================================
     // Collection Match Blocks
     // =========================================================================
-    match /users/{userId} {
-      // PII Isolation: Only owner can read their own profile; listing /users is forbidden
-      allow get: if isOwner(userId) && isValidId(userId);
+    match /workspaces/{workspaceId} {
+      allow get: if isValidWorkspaceId(workspaceId);
       allow list: if false;
-      allow create: if isOwner(userId)
-        && isValidId(userId)
-        && isValidUserProfile(incoming(), userId)
+      allow create: if isValidWorkspaceId(workspaceId)
+        && isValidWorkspaceDoc(incoming(), workspaceId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
-        && isValidUserProfile(incoming(), userId)
-        && incoming().uid == existing().uid
+      allow update: if isValidWorkspaceId(workspaceId)
+        && isValidWorkspaceDoc(incoming(), workspaceId)
+        && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['app', 'updatedAt']);
       allow delete: if false;
 
-      match /settings/{settingId} {
-        allow get: if isOwner(userId) && isValidId(settingId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
-          && isValidId(settingId)
-          && settingId == 'main'
-          && isValidSchoolSettings(incoming(), userId)
+      match /config/{docId} {
+        allow get: if isValidWorkspaceId(workspaceId)
+          && docId in ['settings', 'auth']
+          && hasParentWorkspace(workspaceId);
+        allow list: if false;
+        allow create: if isValidWorkspaceId(workspaceId)
+          && (
+            (docId == 'settings' && isValidSchoolSettings(incoming(), workspaceId))
+            || (docId == 'auth' && isValidWorkspaceAuth(incoming(), workspaceId))
+          )
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId);
-        allow update: if isOwner(userId)
-          && isValidId(settingId)
-          && settingId == 'main'
-          && isValidSchoolSettings(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && hasParentWorkspaceAfter(workspaceId);
+        allow update: if isValidWorkspaceId(workspaceId)
+          && hasParentWorkspace(workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
           && (
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'instansi', 'namaSekolah', 'npsn', 'alamatSekolah', 'teleponSekolah',
-              'emailSekolah', 'kotaCetak', 'logoDataUrl', 'namaGuru', 'nipGuru',
-              'mataPelajaran', 'tahunAjaranAktif', 'namaKepalaSekolah',
-              'nipKepalaSekolah', 'updatedAt'
-            ])
-            || incoming().diff(existing()).affectedKeys().hasOnly(['logoDataUrl', 'updatedAt'])
+            (
+              docId == 'settings'
+              && isValidSchoolSettings(incoming(), workspaceId)
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'instansi', 'namaSekolah', 'npsn', 'alamatSekolah', 'teleponSekolah',
+                  'emailSekolah', 'kotaCetak', 'logoDataUrl', 'namaGuru', 'nipGuru',
+                  'mataPelajaran', 'tahunAjaranAktif', 'namaKepalaSekolah',
+                  'nipKepalaSekolah', 'updatedAt'
+                ])
+                || incoming().diff(existing()).affectedKeys().hasOnly(['logoDataUrl', 'updatedAt'])
+              )
+            )
+            || (
+              docId == 'auth'
+              && isValidWorkspaceAuth(incoming(), workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'username', 'password', 'isDefault', 'updatedAt'
+              ])
+            )
           );
-        allow delete: if isOwner(userId) && isValidId(settingId) && hasParentUser(userId);
+        allow delete: if false;
       }
 
       match /classes/{classId} {
-        allow get: if isOwner(userId) && isValidId(classId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(classId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(classId)
-          && isValidClassRoom(incoming(), userId)
+          && isValidClassRoom(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(classId)
-          && isValidClassRoom(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidClassRoom(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
+          && hasParentWorkspace(workspaceId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran', 'keterangan', 'isWaliKelas', 'updatedAt'
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly(['isWaliKelas', 'updatedAt'])
           );
-        allow delete: if isOwner(userId) && isValidId(classId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(classId) && hasParentWorkspace(workspaceId);
       }
 
       match /students/{studentId} {
-        allow get: if isOwner(userId) && isValidId(studentId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(studentId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(studentId)
-          && isValidStudent(incoming(), userId)
+          && isValidStudent(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId)
-          && hasClassAfter(userId, incoming().classId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasClassAfter(workspaceId, incoming().classId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(studentId)
-          && isValidStudent(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidStudent(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().classId == existing().classId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
+          && hasParentWorkspace(workspaceId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'nis', 'nama', 'jenisKelamin', 'kontak', 'catatan', 'orderIndex', 'updatedAt'
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'updatedAt'])
           );
-        allow delete: if isOwner(userId) && isValidId(studentId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(studentId) && hasParentWorkspace(workspaceId);
       }
 
       match /attendanceSessions/{sessionId} {
-        allow get: if isOwner(userId) && isValidId(sessionId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(sessionId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(sessionId)
-          && isValidAttendanceSession(incoming(), userId)
+          && isValidAttendanceSession(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId)
-          && hasClassAfter(userId, incoming().classId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasClassAfter(workspaceId, incoming().classId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(sessionId)
-          && isValidAttendanceSession(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidAttendanceSession(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().classId == existing().classId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
+          && hasParentWorkspace(workspaceId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'date', 'pertemuanKe', 'materi', 'records', 'updatedAt'
           ]);
-        allow delete: if isOwner(userId) && isValidId(sessionId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(sessionId) && hasParentWorkspace(workspaceId);
       }
 
       match /assessments/{assessmentId} {
-        allow get: if isOwner(userId) && isValidId(assessmentId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(assessmentId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(assessmentId)
-          && isValidAssessment(incoming(), userId)
+          && isValidAssessment(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId)
-          && hasClassAfter(userId, incoming().classId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasClassAfter(workspaceId, incoming().classId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(assessmentId)
-          && isValidAssessment(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidAssessment(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().classId == existing().classId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
+          && hasParentWorkspace(workspaceId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['judul', 'kategori', 'tanggal', 'kkm', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['scores', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['judul', 'kategori', 'tanggal', 'kkm', 'scores', 'updatedAt'])
           );
-        allow delete: if isOwner(userId) && isValidId(assessmentId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(assessmentId) && hasParentWorkspace(workspaceId);
       }
 
       match /waliKelasLogs/{logId} {
-        allow get: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(logId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(logId)
-          && isValidCoachingLog(incoming(), userId)
+          && isValidCoachingLog(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId)
-          && hasClassAfter(userId, incoming().classId)
-          && hasStudentAfter(userId, incoming().studentId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasClassAfter(workspaceId, incoming().classId)
+          && hasStudentAfter(workspaceId, incoming().studentId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(logId)
-          && isValidCoachingLog(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidCoachingLog(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().classId == existing().classId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
-          && hasStudentAfter(userId, incoming().studentId)
+          && hasParentWorkspace(workspaceId)
+          && hasStudentAfter(workspaceId, incoming().studentId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'studentId', 'tanggal', 'jenis', 'permasalahan', 'akarMasalah',
@@ -454,56 +457,56 @@ service cloud.firestore {
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           );
-        allow delete: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(logId) && hasParentWorkspace(workspaceId);
       }
 
       match /mentees/{menteeId} {
-        allow get: if isOwner(userId) && isValidId(menteeId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(menteeId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(menteeId)
-          && isValidMenteeStudent(incoming(), userId)
+          && isValidMenteeStudent(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(menteeId)
-          && isValidMenteeStudent(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidMenteeStudent(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
+          && hasParentWorkspace(workspaceId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'linkedStudentId', 'nis', 'nama', 'kelasLabel', 'jenisKelamin', 'kontak', 'updatedAt'
           ]);
-        allow delete: if isOwner(userId) && isValidId(menteeId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(menteeId) && hasParentWorkspace(workspaceId);
       }
 
       match /guruWaliLogs/{logId} {
-        allow get: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
-        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
-        allow create: if isOwner(userId)
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(logId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
           && isValidId(logId)
-          && isValidGuruWaliLog(incoming(), userId)
+          && isValidGuruWaliLog(incoming(), workspaceId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentUserAfter(userId)
-          && hasMenteeAfter(userId, incoming().menteeId);
-        allow update: if isOwner(userId)
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasMenteeAfter(workspaceId, incoming().menteeId);
+        allow update: if isValidWorkspaceId(workspaceId)
           && isValidId(logId)
-          && isValidGuruWaliLog(incoming(), userId)
-          && incoming().ownerId == existing().ownerId
+          && isValidGuruWaliLog(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && hasParentUser(userId)
-          && hasMenteeAfter(userId, incoming().menteeId)
+          && hasParentWorkspace(workspaceId)
+          && hasMenteeAfter(workspaceId, incoming().menteeId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'menteeId', 'tanggal', 'jenis', 'topik', 'langkahPembinaan', 'hasil', 'status', 'updatedAt'
             ])
             || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           );
-        allow delete: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(logId) && hasParentWorkspace(workspaceId);
       }
     }
   }
