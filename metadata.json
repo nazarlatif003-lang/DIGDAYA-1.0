@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix DIGDAYA 1.0 – Digitalisasi Data Guru Berdaya",
+  "description": "Aplikasi administrasi terpadu guru mata pelajaran untuk pengelolaan kelas, absensi, penilaian, wali kelas, guru wali, dan pengaturan sekolah.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

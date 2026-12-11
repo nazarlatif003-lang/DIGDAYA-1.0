@@ -1,0 +1,416 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil akun guru yang terautentikasi melalui Google Login.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "SchoolSettingsDoc": {
+      "title": "SchoolSettingsDoc",
+      "description": "Identitas sekolah, guru mata pelajaran, kepala sekolah, dan logo kop laporan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instansi": { "type": "string", "maxLength": 200 },
+        "namaSekolah": { "type": "string", "maxLength": 200 },
+        "npsn": { "type": "string", "maxLength": 40 },
+        "alamatSekolah": { "type": "string", "maxLength": 300 },
+        "teleponSekolah": { "type": "string", "maxLength": 60 },
+        "emailSekolah": { "type": "string", "maxLength": 120 },
+        "kotaCetak": { "type": "string", "maxLength": 100 },
+        "logoDataUrl": { "type": "string", "maxLength": 250000 },
+        "namaGuru": { "type": "string", "maxLength": 150 },
+        "nipGuru": { "type": "string", "maxLength": 60 },
+        "mataPelajaran": { "type": "string", "maxLength": 120 },
+        "tahunAjaranAktif": { "type": "string", "maxLength": 40 },
+        "namaKepalaSekolah": { "type": "string", "maxLength": 150 },
+        "nipKepalaSekolah": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "instansi",
+        "namaSekolah",
+        "npsn",
+        "alamatSekolah",
+        "teleponSekolah",
+        "emailSekolah",
+        "kotaCetak",
+        "logoDataUrl",
+        "namaGuru",
+        "nipGuru",
+        "mataPelajaran",
+        "tahunAjaranAktif",
+        "namaKepalaSekolah",
+        "nipKepalaSekolah",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassRoomDoc": {
+      "title": "ClassRoomDoc",
+      "description": "Data kelas mata pelajaran yang dikelola guru.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tingkat": { "type": "string", "maxLength": 60 },
+        "mataPelajaran": { "type": "string", "maxLength": 120 },
+        "tahunAjaran": { "type": "string", "maxLength": 40 },
+        "keterangan": { "type": "string", "maxLength": 300 },
+        "isWaliKelas": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "nama",
+        "tingkat",
+        "mataPelajaran",
+        "tahunAjaran",
+        "keterangan",
+        "isWaliKelas",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentDoc": {
+      "title": "StudentDoc",
+      "description": "Data siswa terdaftar dalam suatu kelas.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nis": { "type": "string", "maxLength": 50 },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "jenisKelamin": { "type": "string", "enum": ["L", "P"] },
+        "kontak": { "type": "string", "maxLength": 100 },
+        "catatan": { "type": "string", "maxLength": 300 },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "classId",
+        "nis",
+        "nama",
+        "jenisKelamin",
+        "kontak",
+        "catatan",
+        "orderIndex",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendanceSessionDoc": {
+      "title": "AttendanceSessionDoc",
+      "description": "Rekaman sesi absensi pertemuan harian per kelas.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "pertemuanKe": { "type": "string", "maxLength": 40 },
+        "materi": { "type": "string", "maxLength": 500 },
+        "records": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "classId",
+        "date",
+        "pertemuanKe",
+        "materi",
+        "records",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AssessmentDoc": {
+      "title": "AssessmentDoc",
+      "description": "Komponen daftar penilaian dan skor siswa per kelas.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "judul": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "kategori": {
+          "type": "string",
+          "enum": ["Tugas", "Ulangan Harian", "PTS", "PAS", "Praktik", "Proyek", "Lainnya"]
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "kkm": { "type": "number" },
+        "scores": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "classId",
+        "judul",
+        "kategori",
+        "tanggal",
+        "kkm",
+        "scores",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoachingLogDoc": {
+      "title": "CoachingLogDoc",
+      "description": "Catatan pembinaan, pembimbingan, dan problem solving wali kelas.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jenis": {
+          "type": "string",
+          "enum": ["Pembinaan", "Pembimbingan", "Problem Solving"]
+        },
+        "permasalahan": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "akarMasalah": { "type": "string", "maxLength": 1000 },
+        "solusi": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "tindakLanjut": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Proses", "Selesai"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "studentId",
+        "classId",
+        "tanggal",
+        "jenis",
+        "permasalahan",
+        "akarMasalah",
+        "solusi",
+        "tindakLanjut",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MenteeStudentDoc": {
+      "title": "MenteeStudentDoc",
+      "description": "Daftar siswa binaan lintas kelas untuk modul Guru Wali.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedStudentId": { "type": "string", "maxLength": 128 },
+        "nis": { "type": "string", "maxLength": 50 },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "kelasLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "jenisKelamin": { "type": "string", "enum": ["L", "P"] },
+        "kontak": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "linkedStudentId",
+        "nis",
+        "nama",
+        "kelasLabel",
+        "jenisKelamin",
+        "kontak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuruWaliLogDoc": {
+      "title": "GuruWaliLogDoc",
+      "description": "Jurnal pembinaan karakter, akademik, dan problem solving Guru Wali.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "menteeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tanggal": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jenis": {
+          "type": "string",
+          "enum": ["Pembinaan Karakter", "Pembimbingan Akademik", "Problem Solving"]
+        },
+        "topik": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "langkahPembinaan": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "hasil": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Pantau", "Selesai"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "menteeId",
+        "tanggal",
+        "jenis",
+        "topik",
+        "langkahPembinaan",
+        "hasil",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dokumen induk pengguna guru terautentikasi."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettingsDoc" },
+      "description": "Pengaturan profil sekolah, guru, kepala sekolah, dan logo."
+    },
+    "/users/{userId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoomDoc" },
+      "description": "Daftar kelas yang dikelola guru."
+    },
+    "/users/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentDoc" },
+      "description": "Daftar siswa per kelas."
+    },
+    "/users/{userId}/attendanceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSessionDoc" },
+      "description": "Rekaman absensi pertemuan harian per kelas."
+    },
+    "/users/{userId}/assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/AssessmentDoc" },
+      "description": "Daftar penilaian dan nilai siswa per kelas."
+    },
+    "/users/{userId}/waliKelasLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CoachingLogDoc" },
+      "description": "Catatan pembinaan wali kelas per siswa."
+    },
+    "/users/{userId}/mentees/{menteeId}": {
+      "schema": { "$ref": "#/entities/MenteeStudentDoc" },
+      "description": "Siswa binaan lintas kelas pada modul Guru Wali."
+    },
+    "/users/{userId}/guruWaliLogs/{logId}": {
+      "schema": { "$ref": "#/entities/GuruWaliLogDoc" },
+      "description": "Jurnal pendampingan dan problem solving Guru Wali."
+    }
+  }
+}

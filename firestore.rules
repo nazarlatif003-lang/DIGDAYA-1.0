@@ -1,0 +1,510 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check endpoint (read-only for authenticated users)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // =========================================================================
+    // Global Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasParentUserAfter(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasClassAfter(userId, classId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/classes/$(classId));
+    }
+
+    function hasStudentAfter(userId, studentId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/students/$(studentId));
+    }
+
+    function hasMenteeAfter(userId, menteeId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/mentees/$(menteeId));
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Called on BOTH create and update)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
+          'teleponSekolah', 'emailSekolah', 'kotaCetak', 'logoDataUrl',
+          'namaGuru', 'nipGuru', 'mataPelajaran', 'tahunAjaranAktif',
+          'namaKepalaSekolah', 'nipKepalaSekolah', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'instansi', 'namaSekolah', 'npsn', 'alamatSekolah',
+          'teleponSekolah', 'emailSekolah', 'kotaCetak', 'logoDataUrl',
+          'namaGuru', 'nipGuru', 'mataPelajaran', 'tahunAjaranAktif',
+          'namaKepalaSekolah', 'nipKepalaSekolah', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.instansi is string && data.instansi.size() <= 200
+        && data.namaSekolah is string && data.namaSekolah.size() <= 200
+        && data.npsn is string && data.npsn.size() <= 40
+        && data.alamatSekolah is string && data.alamatSekolah.size() <= 300
+        && data.teleponSekolah is string && data.teleponSekolah.size() <= 60
+        && data.emailSekolah is string && data.emailSekolah.size() <= 120
+        && data.kotaCetak is string && data.kotaCetak.size() <= 100
+        && data.logoDataUrl is string && data.logoDataUrl.size() <= 250000
+        && data.namaGuru is string && data.namaGuru.size() <= 150
+        && data.nipGuru is string && data.nipGuru.size() <= 60
+        && data.mataPelajaran is string && data.mataPelajaran.size() <= 120
+        && data.tahunAjaranAktif is string && data.tahunAjaranAktif.size() <= 40
+        && data.namaKepalaSekolah is string && data.namaKepalaSekolah.size() <= 150
+        && data.nipKepalaSekolah is string && data.nipKepalaSekolah.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoom(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
+          'keterangan', 'isWaliKelas', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran',
+          'keterangan', 'isWaliKelas', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && data.tingkat is string && data.tingkat.size() <= 60
+        && data.mataPelajaran is string && data.mataPelajaran.size() <= 120
+        && data.tahunAjaran is string && data.tahunAjaran.size() <= 40
+        && data.keterangan is string && data.keterangan.size() <= 300
+        && data.isWaliKelas is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'classId', 'nis', 'nama', 'jenisKelamin',
+          'kontak', 'catatan', 'orderIndex', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'classId', 'nis', 'nama', 'jenisKelamin',
+          'kontak', 'catatan', 'orderIndex', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.classId)
+        && data.nis is string && data.nis.size() <= 50
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150
+        && data.jenisKelamin in ['L', 'P']
+        && data.kontak is string && data.kontak.size() <= 100
+        && data.catatan is string && data.catatan.size() <= 300
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSession(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'classId', 'date', 'pertemuanKe', 'materi',
+          'records', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'classId', 'date', 'pertemuanKe', 'materi',
+          'records', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.classId)
+        && isValidDateString(data.date)
+        && data.pertemuanKe is string && data.pertemuanKe.size() <= 40
+        && data.materi is string && data.materi.size() <= 500
+        && data.records is map && data.records.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssessment(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'classId', 'judul', 'kategori', 'tanggal',
+          'kkm', 'scores', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'classId', 'judul', 'kategori', 'tanggal',
+          'kkm', 'scores', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.classId)
+        && data.judul is string && data.judul.size() >= 1 && data.judul.size() <= 150
+        && data.kategori in ['Tugas', 'Ulangan Harian', 'PTS', 'PAS', 'Praktik', 'Proyek', 'Lainnya']
+        && isValidDateString(data.tanggal)
+        && (data.kkm is int || data.kkm is float) && data.kkm >= 0 && data.kkm <= 100
+        && data.scores is map && data.scores.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoachingLog(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'studentId', 'classId', 'tanggal', 'jenis',
+          'permasalahan', 'akarMasalah', 'solusi', 'tindakLanjut',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'studentId', 'classId', 'tanggal', 'jenis',
+          'permasalahan', 'akarMasalah', 'solusi', 'tindakLanjut',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.studentId)
+        && isValidId(data.classId)
+        && isValidDateString(data.tanggal)
+        && data.jenis in ['Pembinaan', 'Pembimbingan', 'Problem Solving']
+        && data.permasalahan is string && data.permasalahan.size() >= 1 && data.permasalahan.size() <= 1000
+        && data.akarMasalah is string && data.akarMasalah.size() <= 1000
+        && data.solusi is string && data.solusi.size() >= 1 && data.solusi.size() <= 1000
+        && data.tindakLanjut is string && data.tindakLanjut.size() <= 1000
+        && data.status in ['Proses', 'Selesai']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMenteeStudent(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
+          'jenisKelamin', 'kontak', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
+          'jenisKelamin', 'kontak', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.linkedStudentId is string && data.linkedStudentId.size() <= 128
+        && (data.linkedStudentId == '' || isValidId(data.linkedStudentId))
+        && data.nis is string && data.nis.size() <= 50
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 150
+        && data.kelasLabel is string && data.kelasLabel.size() >= 1 && data.kelasLabel.size() <= 80
+        && data.jenisKelamin in ['L', 'P']
+        && data.kontak is string && data.kontak.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuruWaliLog(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'menteeId', 'tanggal', 'jenis', 'topik',
+          'langkahPembinaan', 'hasil', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'menteeId', 'tanggal', 'jenis', 'topik',
+          'langkahPembinaan', 'hasil', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.menteeId)
+        && isValidDateString(data.tanggal)
+        && data.jenis in ['Pembinaan Karakter', 'Pembimbingan Akademik', 'Problem Solving']
+        && data.topik is string && data.topik.size() >= 1 && data.topik.size() <= 1000
+        && data.langkahPembinaan is string && data.langkahPembinaan.size() >= 1 && data.langkahPembinaan.size() <= 1000
+        && data.hasil is string && data.hasil.size() <= 1000
+        && data.status in ['Pantau', 'Selesai']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks
+    // =========================================================================
+    match /users/{userId} {
+      // PII Isolation: Only owner can read their own profile; listing /users is forbidden
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && isValidId(settingId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(settingId)
+          && settingId == 'main'
+          && isValidSchoolSettings(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId);
+        allow update: if isOwner(userId)
+          && isValidId(settingId)
+          && settingId == 'main'
+          && isValidSchoolSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'instansi', 'namaSekolah', 'npsn', 'alamatSekolah', 'teleponSekolah',
+              'emailSekolah', 'kotaCetak', 'logoDataUrl', 'namaGuru', 'nipGuru',
+              'mataPelajaran', 'tahunAjaranAktif', 'namaKepalaSekolah',
+              'nipKepalaSekolah', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['logoDataUrl', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(settingId) && hasParentUser(userId);
+      }
+
+      match /classes/{classId} {
+        allow get: if isOwner(userId) && isValidId(classId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(classId)
+          && isValidClassRoom(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId);
+        allow update: if isOwner(userId)
+          && isValidId(classId)
+          && isValidClassRoom(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nama', 'tingkat', 'mataPelajaran', 'tahunAjaran', 'keterangan', 'isWaliKelas', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isWaliKelas', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(classId) && hasParentUser(userId);
+      }
+
+      match /students/{studentId} {
+        allow get: if isOwner(userId) && isValidId(studentId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId)
+          && hasClassAfter(userId, incoming().classId);
+        allow update: if isOwner(userId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().classId == existing().classId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nis', 'nama', 'jenisKelamin', 'kontak', 'catatan', 'orderIndex', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(studentId) && hasParentUser(userId);
+      }
+
+      match /attendanceSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(sessionId)
+          && isValidAttendanceSession(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId)
+          && hasClassAfter(userId, incoming().classId);
+        allow update: if isOwner(userId)
+          && isValidId(sessionId)
+          && isValidAttendanceSession(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().classId == existing().classId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'pertemuanKe', 'materi', 'records', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(sessionId) && hasParentUser(userId);
+      }
+
+      match /assessments/{assessmentId} {
+        allow get: if isOwner(userId) && isValidId(assessmentId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(assessmentId)
+          && isValidAssessment(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId)
+          && hasClassAfter(userId, incoming().classId);
+        allow update: if isOwner(userId)
+          && isValidId(assessmentId)
+          && isValidAssessment(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().classId == existing().classId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['judul', 'kategori', 'tanggal', 'kkm', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['scores', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['judul', 'kategori', 'tanggal', 'kkm', 'scores', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(assessmentId) && hasParentUser(userId);
+      }
+
+      match /waliKelasLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(logId)
+          && isValidCoachingLog(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId)
+          && hasClassAfter(userId, incoming().classId)
+          && hasStudentAfter(userId, incoming().studentId);
+        allow update: if isOwner(userId)
+          && isValidId(logId)
+          && isValidCoachingLog(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().classId == existing().classId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && hasStudentAfter(userId, incoming().studentId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'studentId', 'tanggal', 'jenis', 'permasalahan', 'akarMasalah',
+              'solusi', 'tindakLanjut', 'status', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+      }
+
+      match /mentees/{menteeId} {
+        allow get: if isOwner(userId) && isValidId(menteeId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(menteeId)
+          && isValidMenteeStudent(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId);
+        allow update: if isOwner(userId)
+          && isValidId(menteeId)
+          && isValidMenteeStudent(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'linkedStudentId', 'nis', 'nama', 'kelasLabel', 'jenisKelamin', 'kontak', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(menteeId) && hasParentUser(userId);
+      }
+
+      match /guruWaliLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid && hasParentUser(userId);
+        allow create: if isOwner(userId)
+          && isValidId(logId)
+          && isValidGuruWaliLog(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUserAfter(userId)
+          && hasMenteeAfter(userId, incoming().menteeId);
+        allow update: if isOwner(userId)
+          && isValidId(logId)
+          && isValidGuruWaliLog(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId)
+          && hasMenteeAfter(userId, incoming().menteeId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'menteeId', 'tanggal', 'jenis', 'topik', 'langkahPembinaan', 'hasil', 'status', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(logId) && hasParentUser(userId);
+      }
+    }
+  }
+}
