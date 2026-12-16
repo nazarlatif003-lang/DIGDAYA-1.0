@@ -31,7 +31,14 @@ const JENIS_OPTIONS: WaliKelasCategory[] = [
 
 export function WaliKelasModule({ db, onUpdateDb }: WaliKelasModuleProps) {
   const { confirmAndExecute, showValidationAlert } = useActionModal();
-  const [selectedClassId, setSelectedClassId] = useState<string>(db.classes[0]?.id || '');
+  const waliKelasClasses = useMemo(
+    () => db.classes.filter((c) => Boolean(c.isWaliKelas)),
+    [db.classes]
+  );
+
+  const [selectedClassId, setSelectedClassId] = useState<string>(
+    () => db.classes.find((c) => Boolean(c.isWaliKelas))?.id || ''
+  );
   const [filterStudentId, setFilterStudentId] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'Proses' | 'Selesai'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,13 +56,13 @@ export function WaliKelasModule({ db, onUpdateDb }: WaliKelasModuleProps) {
   const [formStatus, setFormStatus] = useState<'Proses' | 'Selesai'>('Proses');
 
   const activeClassId = useMemo(() => {
-    if (db.classes.some((c) => c.id === selectedClassId)) return selectedClassId;
-    return db.classes[0]?.id || '';
-  }, [db.classes, selectedClassId]);
+    if (waliKelasClasses.some((c) => c.id === selectedClassId)) return selectedClassId;
+    return waliKelasClasses[0]?.id || '';
+  }, [waliKelasClasses, selectedClassId]);
 
   const activeClass = useMemo(
-    () => db.classes.find((c) => c.id === activeClassId) || null,
-    [db.classes, activeClassId]
+    () => waliKelasClasses.find((c) => c.id === activeClassId) || null,
+    [waliKelasClasses, activeClassId]
   );
 
   const classStudents = useMemo(
@@ -341,16 +348,20 @@ export function WaliKelasModule({ db, onUpdateDb }: WaliKelasModuleProps) {
         )}
       </div>
 
-      {db.classes.length === 0 ? (
+      {waliKelasClasses.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400">
             <GraduationCap className="h-6 w-6" />
           </div>
           <h2 className="mt-3 font-display text-base font-semibold text-slate-900">
-            Belum Ada Data Kelas
+            {db.classes.length === 0
+              ? 'Belum Ada Data Kelas'
+              : 'Belum Ada Kelas Wali Kelas yang Dipilih'}
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Tambahkan kelas dan data siswa terlebih dahulu pada menu Input Data Kelas.
+            {db.classes.length === 0
+              ? 'Tambahkan kelas dan data siswa terlebih dahulu pada menu Input Data Kelas.'
+              : 'Centang opsi "Bagian dari wali kelas" pada kelas terkait di menu Input Data Kelas agar siswa ditampilkan di sini.'}
           </p>
         </div>
       ) : (
@@ -367,7 +378,7 @@ export function WaliKelasModule({ db, onUpdateDb }: WaliKelasModuleProps) {
                 }}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
               >
-                {db.classes.map((c) => (
+                {waliKelasClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nama}
                   </option>
