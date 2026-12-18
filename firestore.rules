@@ -223,6 +223,25 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidWaliKelasAttendanceSession(data, workspaceId) {
+      return data.keys().hasAll([
+          'workspaceId', 'classId', 'date', 'note',
+          'records', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'workspaceId', 'classId', 'date', 'note',
+          'records', 'createdAt', 'updatedAt'
+        ])
+        && isValidWorkspaceId(data.workspaceId)
+        && data.workspaceId == workspaceId
+        && isValidId(data.classId)
+        && isValidDateString(data.date)
+        && data.note is string && data.note.size() <= 300
+        && data.records is map && data.records.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidMenteeStudent(data, workspaceId) {
       return data.keys().hasAll([
           'workspaceId', 'linkedStudentId', 'nis', 'nama', 'kelasLabel',
@@ -458,6 +477,30 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           );
         allow delete: if isValidWorkspaceId(workspaceId) && isValidId(logId) && hasParentWorkspace(workspaceId);
+      }
+
+      match /waliKelasAttendanceSessions/{sessionId} {
+        allow get: if isValidWorkspaceId(workspaceId) && isValidId(sessionId) && hasParentWorkspace(workspaceId);
+        allow list: if isValidWorkspaceId(workspaceId) && resource.data.workspaceId == workspaceId && hasParentWorkspace(workspaceId);
+        allow create: if isValidWorkspaceId(workspaceId)
+          && isValidId(sessionId)
+          && isValidWaliKelasAttendanceSession(incoming(), workspaceId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspaceAfter(workspaceId)
+          && hasClassAfter(workspaceId, incoming().classId);
+        allow update: if isValidWorkspaceId(workspaceId)
+          && isValidId(sessionId)
+          && isValidWaliKelasAttendanceSession(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().classId == existing().classId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(workspaceId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'note', 'records', 'updatedAt'
+          ]);
+        allow delete: if isValidWorkspaceId(workspaceId) && isValidId(sessionId) && hasParentWorkspace(workspaceId);
       }
 
       match /mentees/{menteeId} {

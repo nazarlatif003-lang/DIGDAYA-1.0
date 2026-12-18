@@ -83,6 +83,16 @@ export interface AttendanceSession {
   updatedAt: string;
 }
 
+export interface WaliKelasAttendanceSession {
+  id: string;
+  classId: string;
+  date: string;
+  note: string;
+  records: Record<string, AttendanceRecord>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface GradeItem {
   score: number | null;
   note: string;
@@ -150,6 +160,7 @@ export interface DigdayaDatabase {
   attendanceSessions: AttendanceSession[];
   assessments: Assessment[];
   waliKelasLogs: CoachingLog[];
+  waliKelasAttendanceSessions: WaliKelasAttendanceSession[];
   mentees: MenteeStudent[];
   guruWaliLogs: GuruWaliLog[];
 }

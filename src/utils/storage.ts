@@ -45,6 +45,7 @@ export function createEmptyDatabase(): DigdayaDatabase {
     attendanceSessions: [],
     assessments: [],
     waliKelasLogs: [],
+    waliKelasAttendanceSessions: [],
     mentees: [],
     guruWaliLogs: [],
   };
@@ -121,6 +122,9 @@ function normalizeDatabase(raw: Partial<DigdayaDatabase>): DigdayaDatabase {
     attendanceSessions: Array.isArray(raw.attendanceSessions) ? raw.attendanceSessions : [],
     assessments: Array.isArray(raw.assessments) ? raw.assessments : [],
     waliKelasLogs: Array.isArray(raw.waliKelasLogs) ? raw.waliKelasLogs : [],
+    waliKelasAttendanceSessions: Array.isArray(raw.waliKelasAttendanceSessions)
+      ? raw.waliKelasAttendanceSessions
+      : [],
     mentees: Array.isArray(raw.mentees) ? raw.mentees : [],
     guruWaliLogs: Array.isArray(raw.guruWaliLogs) ? raw.guruWaliLogs : [],
   };

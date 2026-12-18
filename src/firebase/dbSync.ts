@@ -29,6 +29,7 @@ import {
   MenteeStudent,
   SchoolSettings,
   Student,
+  WaliKelasAttendanceSession,
   WaliKelasCategory,
 } from '../types/digdaya';
 import { createEmptyDatabase, generateId, loadDatabase, saveDatabase } from '../utils/storage';
@@ -319,6 +320,20 @@ function sanitizeCoachingLogPayload(
   };
 }
 
+function sanitizeWaliKelasAttendancePayload(
+  workspaceId: string,
+  session: WaliKelasAttendanceSession,
+  classId: string
+) {
+  return {
+    workspaceId,
+    classId,
+    date: normalizeDateString(session.date),
+    note: clampString(session.note, 300),
+    records: sanitizeAttendanceRecords(session.records),
+  };
+}
+
 function sanitizeMenteePayload(workspaceId: string, mentee: MenteeStudent) {
   const gender: Gender = VALID_GENDERS.includes(mentee.jenisKelamin)
     ? mentee.jenisKelamin
@@ -413,6 +428,7 @@ export function subscribeWorkspaceDatabase(
   let attendanceState: AttendanceSession[] = [];
   let assessmentsState: Assessment[] = [];
   let waliLogsState: CoachingLog[] = [];
+  let waliAttendanceState: WaliKelasAttendanceSession[] = [];
   let menteesState: MenteeStudent[] = [];
   let guruWaliLogsState: GuruWaliLog[] = [];
 
@@ -425,6 +441,7 @@ export function subscribeWorkspaceDatabase(
     'attendanceSessions',
     'assessments',
     'waliKelasLogs',
+    'waliKelasAttendanceSessions',
     'mentees',
     'guruWaliLogs',
   ];
@@ -442,6 +459,7 @@ export function subscribeWorkspaceDatabase(
       attendanceSessions: attendanceState,
       assessments: assessmentsState,
       waliKelasLogs: waliLogsState,
+      waliKelasAttendanceSessions: waliAttendanceState,
       mentees: menteesState,
       guruWaliLogs: guruWaliLogsState,
     };
@@ -681,6 +699,35 @@ export function subscribeWorkspaceDatabase(
     )
   );
 
+  // 7b. Wali Kelas Attendance Sessions
+  const waliAttPath = `workspaces/${workspaceId}/waliKelasAttendanceSessions`;
+  unsubscribers.push(
+    onSnapshot(
+      query(
+        collection(firestore, 'workspaces', workspaceId, 'waliKelasAttendanceSessions'),
+        where('workspaceId', '==', workspaceId),
+        limit(1000)
+      ),
+      (snap) => {
+        waliAttendanceState = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            classId: String(data.classId ?? ''),
+            date: String(data.date ?? ''),
+            note: String(data.note ?? ''),
+            records: (data.records as Record<string, AttendanceRecord>) || {},
+            createdAt: timestampToIso(data.createdAt),
+            updatedAt: timestampToIso(data.updatedAt),
+          };
+        });
+        readyFlags.add('waliKelasAttendanceSessions');
+        emitIfReady();
+      },
+      (err) => handleListenerError(err, OperationType.LIST, waliAttPath)
+    )
+  );
+
   // 8. Mentees
   const menteesPath = `workspaces/${workspaceId}/mentees`;
   unsubscribers.push(
@@ -856,6 +903,16 @@ export async function persistWorkspaceChanges(
       studentId: studentIdMap.get(w.studentId) || w.studentId,
     }));
 
+  const sanitizedWaliAttendance: WaliKelasAttendanceSession[] = (
+    preparedNext.waliKelasAttendanceSessions || []
+  )
+    .filter((w) => validClassIds.has(classIdMap.get(w.classId) || w.classId))
+    .map((w) => ({
+      ...w,
+      id: sanitizeId(w.id, 'wka'),
+      classId: classIdMap.get(w.classId) || w.classId,
+    }));
+
   const sanitizedMentees: MenteeStudent[] = preparedNext.mentees.map((m) => {
     const newId = sanitizeId(m.id, 'binaan');
     menteeIdMap.set(m.id, newId);
@@ -888,6 +945,7 @@ export async function persistWorkspaceChanges(
     attendanceSessions: sanitizedSessions,
     assessments: sanitizedAssessments,
     waliKelasLogs: sanitizedWaliLogs,
+    waliKelasAttendanceSessions: sanitizedWaliAttendance,
     mentees: sanitizedMentees,
     guruWaliLogs: sanitizedGuruWaliLogs,
   };
@@ -1066,6 +1124,13 @@ export async function persistWorkspaceChanges(
     prevDb.waliKelasLogs,
     finalNextDb.waliKelasLogs,
     (w) => sanitizeCoachingLogPayload(workspaceId, w, w.classId, w.studentId),
+    ['workspaceId', 'classId']
+  );
+  diffCollection(
+    'waliKelasAttendanceSessions',
+    prevDb.waliKelasAttendanceSessions || [],
+    finalNextDb.waliKelasAttendanceSessions,
+    (w) => sanitizeWaliKelasAttendancePayload(workspaceId, w, w.classId),
     ['workspaceId', 'classId']
   );
   diffCollection(
